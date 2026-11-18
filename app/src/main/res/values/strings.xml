@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Colour Wash</string>
+    <string name="wallpaper_description">Four colours of your choice bleeding slowly into each other.</string>
+
+    <string name="set_wallpaper">Set as live wallpaper</string>
+    <string name="set_wallpaper_hint">Opens the system preview. Changes you make here show up straight away.</string>
+
+    <string name="colours_heading">Colours</string>
+    <string name="colours_hint">The four colours sit in the corners and blend into each other across the screen. Tap a corner to change its colour.</string>
+    <string name="random_colours">Random colours</string>
+
+    <string name="direction_heading">Pattern and direction</string>
+    <string name="speed_heading">Speed (far left is still)</string>
+    <string name="bands_heading">Detail (how many colour repeats fit on screen)</string>
+    <string name="wave_heading">Waviness</string>
+    <string name="reset_all">Reset to defaults</string>
+
+    <string name="fps_heading">Frame rate: %1$d fps</string>
+    <string name="fps_note_lowest">Lowest battery use. Motion is steppy, like a slow slideshow, but a slow wash still drifts. Drawing work is about %1$d%% of 60 fps.</string>
+    <string name="fps_note_low">Low battery use. Slow washes look fairly smooth; at higher speeds you will notice stepping. Drawing work is about %1$d%% of 60 fps.</string>
+    <string name="fps_note_balanced">Balanced (recommended). Smooth enough for a slow wash, with modest battery use. Drawing work is about %1$d%% of 60 fps.</string>
+    <string name="fps_note_high">Smoother motion with noticeably higher battery use. Drawing work is about %1$d%% of 60 fps.</string>
+    <string name="fps_note_max">Smoothest motion and the highest battery use. Fast washes look best here. Drawing work is about %1$d%% of 60 fps.</string>
+    <string name="fps_footer">Battery use rises roughly in step with the frame rate, because every frame redraws the whole screen. The wallpaper stops drawing while it is not visible (screen off, or an app covering it). Real-world impact depends on your phone.</string>
+
+    <string name="colour_n">Colour %1$d</string>
+    <string name="hex_hint">#RRGGBB</string>
+    <string name="hue">Hue</string>
+    <string name="saturation">Saturation</string>
+    <string name="brightness">Brightness</string>
+</resources>
