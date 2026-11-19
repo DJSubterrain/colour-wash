@@ -63,6 +63,8 @@
     <string name="hex_hint">#RRGGBB</string>
     <string name="saturation">Saturation</string>
     <string name="brightness">Brightness</string>
+    <string name="layout_heading">Layout of these settings</string>
+    <string name="layout_tabs">Use tabs along the top instead of collapsible sections</string>
     <string name="tab_colours">Colours</string>
     <string name="tab_pattern">Pattern</string>
     <string name="tab_overlay">Overlay</string>

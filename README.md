@@ -4,7 +4,7 @@ A live wallpaper where two to six colours of your choice bleed smoothly into eac
 
 ## New in 1.2
 
-Settings are now on tabs: **Colours, Pattern, Overlay, Fade, Vignette, More**.
+Settings are grouped into collapsible sections (tap a bar to open or close it): **Colours, Pattern, Overlay, Fade, Vignette, More**. A switch on the More page changes them to tabs along the top instead.
 
 - **Blend centre** – drag the crosshair on the colour box to move where the middle of the blend sits.
 - **Fade line** (Fade tab) – draw a line on a screen-shaped box; the overlay fades out across it. Drag the white end dots to adjust, drag the amber dot to bend the line toward it, and use *Gravity* for how strongly. *Swap sides* flips which side keeps the pattern.

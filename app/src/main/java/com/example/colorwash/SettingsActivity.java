@@ -73,6 +73,13 @@ public class SettingsActivity extends Activity {
     private final LinearLayout[] pages = new LinearLayout[6];
     private final Button[] tabButtons = new Button[6];
     private int selectedTab;
+    private static final String KEY_TABS = "ui_tabs";      // 1 = tabs along the top, 0 = collapsible sections
+    private static final String KEY_OPEN = "ui_open";      // which sections are expanded (one bit each)
+    private final TextView[] headers = new TextView[6];
+    private String[] tabNames;
+    private HorizontalScrollView stripScroll;
+    private boolean useTabs;
+    private int openMask;
     private FadeLineView fadeView;
     private SeekBar fadeSoftBar;
     private SeekBar fadePullBar;
@@ -122,7 +129,7 @@ public class SettingsActivity extends Activity {
         hint.setPadding(0, dp(2), 0, dp(2));
 
         // --- Tab strip
-        String[] tabNames = {
+        tabNames = new String[]{
                 getString(R.string.tab_colours), getString(R.string.tab_pattern), getString(R.string.tab_overlay),
                 getString(R.string.tab_fade), getString(R.string.tab_vignette), getString(R.string.tab_more)};
         LinearLayout strip = new LinearLayout(this);
@@ -137,20 +144,40 @@ public class SettingsActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             tabButtons[i] = b;
         }
-        HorizontalScrollView stripScroll = new HorizontalScrollView(this);
+        stripScroll = new HorizontalScrollView(this);
         stripScroll.setHorizontalScrollBarEnabled(false);
         stripScroll.addView(strip);
         outer.addView(stripScroll, matchWrap());
 
         // --- One page per tab, all inside one scrolling area; only the selected page is visible
         ScrollView scroll = new ScrollView(this);
-        FrameLayout stack = new FrameLayout(this);
+        LinearLayout stack = new LinearLayout(this);
+        stack.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < pages.length; i++) {
             LinearLayout page = new LinearLayout(this);
             page.setOrientation(LinearLayout.VERTICAL);
             page.setPadding(0, 0, 0, dp(32));
-            stack.addView(page, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            // In collapsible-sections mode each page has a bar above it; tapping the bar opens or closes it.
+            final int index = i;
+            TextView header = new TextView(this);
+            header.setTextSize(17);
+            header.setTypeface(null, Typeface.BOLD);
+            header.setPadding(dp(14), dp(14), dp(14), dp(14));
+            GradientDrawable bar = new GradientDrawable();
+            bar.setCornerRadius(dp(10));
+            bar.setColor(0x24808080);
+            header.setBackground(bar);
+            header.setClickable(true);
+            header.setOnClickListener(v -> {
+                openMask ^= 1 << index;
+                prefs.edit().putInt(KEY_OPEN, openMask).apply();
+                applyLayout();
+            });
+            LinearLayout.LayoutParams barLp = matchWrap();
+            barLp.setMargins(0, dp(8), 0, 0);
+            stack.addView(header, barLp);
+            headers[i] = header;
+            stack.addView(page, matchWrap());
             pages[i] = page;
         }
         scroll.addView(stack, new ViewGroup.LayoutParams(
@@ -402,6 +429,19 @@ public class SettingsActivity extends Activity {
         addNote(overlayPage, getString(R.string.overlay_caustic_note));
 
         // --- Frame rate, with a live battery note
+        addHeading(morePage, getString(R.string.layout_heading));
+        CheckBox tabsBox = new CheckBox(this);
+        tabsBox.setText(R.string.layout_tabs);
+        tabsBox.setChecked(prefs.getInt(KEY_TABS, 0) == 1);
+        tabsBox.setOnCheckedChangeListener((b, checked) -> {
+            if (b.isPressed()) {
+                useTabs = checked;
+                prefs.edit().putInt(KEY_TABS, checked ? 1 : 0).apply();
+                applyLayout();
+            }
+        });
+        morePage.addView(tabsBox, matchWrap());
+
         fpsHeading = addHeading(morePage, "");
         fpsBar = new SeekBar(this);
         fpsBar.setMax(Prefs.MAX_FPS - Prefs.MIN_FPS);
@@ -535,17 +575,28 @@ public class SettingsActivity extends Activity {
         if (savedInstanceState != null) {
             selectedTab = Prefs.clamp(savedInstanceState.getInt(KEY_TAB, selectedTab), 0, pages.length - 1);
         }
-        selectTab(selectedTab);
+        useTabs = prefs.getInt(KEY_TABS, 0) == 1;
+        openMask = prefs.getInt(KEY_OPEN, 1);   // the first section starts open
+        applyLayout();
         refreshUi();
     }
 
     private void selectTab(int index) {
         selectedTab = index;
-        for (int i = 0; i < pages.length; i++) {
-            pages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
-            tabButtons[i].setEnabled(i != index);
-        }
         prefs.edit().putInt(KEY_TAB, index).apply();
+        applyLayout();
+    }
+
+    /** Shows either the tab strip with one page, or a list of collapsible sections. */
+    private void applyLayout() {
+        stripScroll.setVisibility(useTabs ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < pages.length; i++) {
+            boolean show = useTabs ? i == selectedTab : ((openMask >> i) & 1) == 1;
+            pages[i].setVisibility(show ? View.VISIBLE : View.GONE);
+            tabButtons[i].setEnabled(i != selectedTab);
+            headers[i].setVisibility(useTabs ? View.GONE : View.VISIBLE);
+            headers[i].setText((show ? "▾   " : "▸   ") + tabNames[i]);
+        }
     }
 
     @Override

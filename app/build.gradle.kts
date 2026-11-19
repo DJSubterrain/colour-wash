@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.colorwash"
         minSdk = 24
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.4"
+        versionCode = 12
+        versionName = "1.5"
     }
 
     // A fixed signing key kept in the repository, so every build is signed the same way and a new
