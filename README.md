@@ -2,6 +2,17 @@
 
 A live wallpaper where two to six colours of your choice bleed smoothly into each other and slowly flow, with an optional semi-transparent layer on top (frosted glass, water, or a mosaic of shapes).
 
+## New in 1.2
+
+Settings are now on tabs: **Colours, Pattern, Overlay, Fade, Vignette, More**.
+
+- **Blend centre** – drag the crosshair on the colour box to move where the middle of the blend sits.
+- **Fade line** (Fade tab) – draw a line on a screen-shaped box; the overlay fades out across it. Drag the white end dots to adjust, drag the amber dot to bend the line toward it, and use *Gravity* for how strongly. *Swap sides* flips which side keeps the pattern.
+- **My own image** (Overlay tab) – choose a picture (PNG recommended). It is cut to a square and repeated as the pattern. Dark = pattern, light = see-through; a picture with a transparent background uses its shape. Options to swap dark/light and to draw in white.
+- **Rotation** and **blur / bokeh** for every overlay.
+- **Vignette** – edge colour, opacity (0 = off) and fade distance.
+- Export/import now includes all of the above, including your image.
+
 ## Settings
 
 - **Number of colours (2 to 6)** – each colour has its own position, shown as a dot on the preview:
