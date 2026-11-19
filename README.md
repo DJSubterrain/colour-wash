@@ -1,26 +1,28 @@
 # Colour Wash – live wallpaper
 
-A live wallpaper where four colours of your choice sit in the corners of the screen and bleed smoothly into each other, then slowly flow.
+A live wallpaper where two to six colours of your choice bleed smoothly into each other and slowly flow, with an optional semi-transparent layer on top (frosted glass, water, or a mosaic of shapes).
 
 ## Settings
 
-- **Four colours** – one per corner. Tap a corner dot for a hue / saturation / brightness picker (or type a `#RRGGBB` code). There are also presets and a Random button.
-- **Pattern and direction**
-  - *Horizontal, vertical, diagonal* (8 directions) – the blend slides across the screen and reflects smoothly back, so it never jumps.
-  - *Circular* (clockwise or counter-clockwise) – the four colours orbit the centre.
-  - *Radial* (inside out or outside in) – soft rings of colour travel out from, or in towards, the centre.
-- **Speed** – far left freezes the wash.
-- **Detail** – how many repeats of the blend fit on screen (the default shows the blend exactly once).
-- **Waviness** – how much the blend bends and swirls.
-- **Frame rate, 5 to 60 fps** – with a note under the slider that explains the battery cost as you drag it. Lower is gentler on the battery but steppier; the default is 30 fps.
+- **Number of colours (2 to 6)** – each colour has its own position, shown as a dot on the preview:
+  2 = top-left and bottom-right; 3 = top-left, top-right and bottom-right; 4 = the four corners;
+  5 = plus bottom-middle; 6 = plus top-middle. Raising the number never changes how the wallpaper looks;
+  the new colour starts as whatever was already showing at that spot.
+- **Colour picker** – tap a dot. A hue wheel, saturation and brightness sliders (each with a percentage beside it) and a `#RRGGBB` box.
+- **Presets**, **Random colours**, and **saved palettes**: *Save palette…* asks you for a name; *My palettes…* lists them (tap to load, ✕ to delete). A palette remembers its colour count.
+- **Pattern and direction** – horizontal, vertical, diagonal (8 directions), circular (clockwise / counter-clockwise), radial (inside out / outside in).
+- **Speed**, **Detail** (how many repeats of the blend fit on screen), **Waviness**.
+- **Overlay layer** – None, Frosted glass, Water, Christmas trees, Pumpkins, Snowflakes, Hearts, Stars, Bubbles, Honeycomb, Harlequin diamonds. **Opacity** and **zoom** sliders (zoom sets the size of the pieces; for frosted glass and water it sets the grain).
+- **Frame rate, 5 to 60 fps** – with a note under the slider about battery use. Default is 30 fps.
+- **Export / import settings** – saves or loads every setting and all saved palettes as a small `.json` file you can read in any text editor. Android's own file picker is used, so no storage permission is needed.
 
 Changes apply live to the running wallpaper.
 
 ## Building the APK
 
 **Option A – GitHub (no tools needed on your computer)**
-1. Create a new GitHub repository and upload everything in this folder (keep the hidden `.github` folder).
-2. Open the **Actions** tab → **Build APK** → wait for the green tick (about 3 minutes). You can also start it with "Run workflow".
+1. Create a new GitHub repository and upload everything in this folder (keep the hidden `.github` folder, or add `.github/workflows/build-apk.yml` by hand).
+2. Open the **Actions** tab → **Build APK** → wait for the green tick. You can also start it with "Run workflow".
 3. Open the finished run and download the **ColourWash-debug-apk** artifact. Unzip it to get `app-debug.apk`.
 
 **Option B – Android Studio**
@@ -36,13 +38,17 @@ Open this folder in Android Studio, let it sync, then *Build → Build Bundle(s)
 
 Copy the APK to your phone and open it (allow "install unknown apps" for your file manager or browser if asked). Then open **Colour Wash** and tap **Set as live wallpaper**.
 
-This is a debug-signed build, which is fine for personal use. Publishing to Google Play would need a release build signed with your own keystore.
+Every GitHub build is signed with a fresh debug key, so a newer APK can't be installed over an older one: uninstall the old version first. Export your settings beforehand and import them afterwards to keep them.
 
 ## Where things are
 
 | File | What it does |
 | --- | --- |
-| `WashRenderer.java` | OpenGL ES shader that draws the wash (all the pattern maths is in the fragment shader) and paces the frame rate. |
+| `res/raw/wash_frag.glsl` | The OpenGL ES shader: the colour blend, flow patterns and every overlay. |
+| `WashRenderer.java` | Runs the shader and paces the frame rate. |
 | `WashWallpaperService.java` | The live wallpaper service. |
-| `SettingsActivity.java` | Settings screen, corner colour picker and frame rate slider. |
-| `Prefs.java` | Setting keys, defaults, presets and the direction table. |
+| `SettingsActivity.java` | The settings screen, palettes and export/import buttons. |
+| `ColourPickerDialog.java`, `ColourWheelView.java` | The colour wheel and picker. |
+| `BlendView.java` | The blend preview and palette thumbnails. |
+| `Prefs.java` | Setting keys, defaults, presets, the colour-count rules and saved palettes. |
+| `SettingsIO.java` | Export and import of the settings file. |
