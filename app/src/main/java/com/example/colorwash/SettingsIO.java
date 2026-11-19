@@ -36,6 +36,9 @@ final class SettingsIO {
         o.put("overlayZoom", sp.getInt(Prefs.KEY_OZOOM, Prefs.DEF_OZOOM));
         o.put("overlayRotation", sp.getInt(Prefs.KEY_OROT, Prefs.DEF_OROT));
         o.put("overlayBlur", sp.getInt(Prefs.KEY_OBLUR, Prefs.DEF_OBLUR));
+        o.put("overlayWaterLight", sp.getInt(Prefs.KEY_CAUSTIC, 0));
+        o.put("overlayRipple", sp.getInt(Prefs.KEY_RIPPLE, 0));
+        o.put("overlayElectric", sp.getInt(Prefs.KEY_ELECTRIC, 0));
         o.put("customImageSwapDarkLight", sp.getInt(Prefs.KEY_CUSTOM_INVERT, 0) == 1);
         o.put("customImageWhite", sp.getInt(Prefs.KEY_CUSTOM_WHITE, 0) == 1);
         String tile = CustomTile.toBase64(context);
@@ -115,6 +118,9 @@ final class SettingsIO {
 
         putInt(e, o, "overlayRotation", Prefs.KEY_OROT, 0, 360);
         putInt(e, o, "overlayBlur", Prefs.KEY_OBLUR, 0, 100);
+        putInt(e, o, "overlayWaterLight", Prefs.KEY_CAUSTIC, 0, 100);
+        putInt(e, o, "overlayRipple", Prefs.KEY_RIPPLE, 0, 100);
+        putInt(e, o, "overlayElectric", Prefs.KEY_ELECTRIC, 0, 100);
         if (o.has("customImageSwapDarkLight")) {
             e.putInt(Prefs.KEY_CUSTOM_INVERT, o.optBoolean("customImageSwapDarkLight") ? 1 : 0);
         }

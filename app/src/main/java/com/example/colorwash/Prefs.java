@@ -165,6 +165,9 @@ final class Prefs {
 
     static final String KEY_OROT = "overlay_rot";          // degrees 0..359
     static final String KEY_OBLUR = "overlay_blur";        // 0..100
+    static final String KEY_RIPPLE = "overlay_ripple";     // 0..100, pattern wobbles like seen through water
+    static final String KEY_ELECTRIC = "overlay_electric"; // 0..100, electric sparkle over any overlay
+    static final String KEY_CAUSTIC = "overlay_caustic";   // 0..100, water light over any overlay
     static final String KEY_CUSTOM_VER = "custom_ver";     // changes whenever the user's tile image changes
     static final String KEY_CUSTOM_INVERT = "custom_invert";
     static final String KEY_CUSTOM_WHITE = "custom_white";
@@ -235,6 +238,7 @@ final class Prefs {
             "Honeycomb",
             "Harlequin diamonds",
             "My own image",
+            "Smoke",
     };
     static final int OVERLAY_CUSTOM = 11;
 
@@ -397,6 +401,9 @@ final class Prefs {
         FadeLine fade;         // where the overlay fades out
         float overlayRot;      // radians
         float overlayBlur;     // 0..1
+        float caustic;        // 0..1
+        float electric;       // 0..1
+        float ripple;         // 0..1
         long customVersion;
         float customInvert;    // 0 or 1
         float customWhite;     // 0 or 1
@@ -456,6 +463,9 @@ final class Prefs {
         s.fade = loadFade(sp);
         s.overlayRot = (float) Math.toRadians(clamp(sp.getInt(KEY_OROT, DEF_OROT), 0, 360));
         s.overlayBlur = clamp(sp.getInt(KEY_OBLUR, DEF_OBLUR), 0, 100) / 100f;
+        s.ripple = clamp(sp.getInt(KEY_RIPPLE, 0), 0, 100) / 100f;
+        s.electric = clamp(sp.getInt(KEY_ELECTRIC, 0), 0, 100) / 100f;
+        s.caustic = clamp(sp.getInt(KEY_CAUSTIC, 0), 0, 100) / 100f;
         s.customVersion = sp.getLong(KEY_CUSTOM_VER, 0L);
         s.customInvert = sp.getInt(KEY_CUSTOM_INVERT, 0) == 1 ? 1f : 0f;
         s.customWhite = sp.getInt(KEY_CUSTOM_WHITE, 0) == 1 ? 1f : 0f;

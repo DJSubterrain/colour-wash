@@ -80,6 +80,12 @@ public class SettingsActivity extends Activity {
     private CrossView crossView;
     private SeekBar rotBar;
     private SeekBar blurBar;
+    private SeekBar causBar;
+    private TextView causHeading;
+    private SeekBar elecBar;
+    private SeekBar rippleBar;
+    private TextView rippleHeading;
+    private TextView elecHeading;
     private TextView rotHeading;
     private TextView blurHeading;
     private ImageView tilePreview;
@@ -338,6 +344,48 @@ public class SettingsActivity extends Activity {
         });
         overlayPage.addView(blurBar, matchWrap());
         addNote(overlayPage, getString(R.string.overlay_blur_note));
+        rippleHeading = addHeading(overlayPage, "");
+        rippleBar = new SeekBar(this);
+        rippleBar.setMax(100);
+        rippleBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                rippleHeading.setText(getString(R.string.overlay_ripple, progress));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_RIPPLE, progress).apply();
+                }
+            }
+        });
+        overlayPage.addView(rippleBar, matchWrap());
+        addNote(overlayPage, getString(R.string.overlay_ripple_note));
+        causHeading = addHeading(overlayPage, "");
+        causBar = new SeekBar(this);
+        causBar.setMax(100);
+        causBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                causHeading.setText(getString(R.string.overlay_caustic, progress));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_CAUSTIC, progress).apply();
+                }
+            }
+        });
+        overlayPage.addView(causBar, matchWrap());
+        addNote(overlayPage, getString(R.string.overlay_caustic_note));
+        elecHeading = addHeading(overlayPage, "");
+        elecBar = new SeekBar(this);
+        elecBar.setMax(100);
+        elecBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                elecHeading.setText(getString(R.string.overlay_electric, progress));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_ELECTRIC, progress).apply();
+                }
+            }
+        });
+        overlayPage.addView(elecBar, matchWrap());
+        addNote(overlayPage, getString(R.string.overlay_electric_note));
 
         // --- Frame rate, with a live battery note
         fpsHeading = addHeading(morePage, "");
@@ -523,6 +571,12 @@ public class SettingsActivity extends Activity {
         blurBar.setProgress(prefs.getInt(Prefs.KEY_OBLUR, Prefs.DEF_OBLUR));
         rotHeading.setText(getString(R.string.overlay_rotation, rotBar.getProgress()));
         blurHeading.setText(getString(R.string.overlay_blur, blurBar.getProgress()));
+        rippleBar.setProgress(prefs.getInt(Prefs.KEY_RIPPLE, 0));
+        rippleHeading.setText(getString(R.string.overlay_ripple, rippleBar.getProgress()));
+        elecBar.setProgress(prefs.getInt(Prefs.KEY_ELECTRIC, 0));
+        elecHeading.setText(getString(R.string.overlay_electric, elecBar.getProgress()));
+        causBar.setProgress(prefs.getInt(Prefs.KEY_CAUSTIC, 0));
+        causHeading.setText(getString(R.string.overlay_caustic, causBar.getProgress()));
         invertBox.setChecked(prefs.getInt(Prefs.KEY_CUSTOM_INVERT, 0) == 1);
         whiteBox.setChecked(prefs.getInt(Prefs.KEY_CUSTOM_WHITE, 0) == 1);
         refreshTilePreview();

@@ -30,12 +30,15 @@ uniform float u_phase;
 uniform float u_warp;
 uniform float u_wtime;
 uniform float u_overlay;   // 0 none, 1 frosted, 2 water, 3 trees, 4 pumpkins, 5 snowflakes,
-                           // 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin, 11 the user's own image
+                           // 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin, 11 the user's own image, 12 smoke
 uniform float u_oalpha;    // overlay opacity 0..1
 uniform float u_odens;     // overlay cells per screen height (bigger = finer)
 uniform float u_otime;     // overlay animation time, loops every 2*pi
 uniform float u_orot;      // overlay rotation, radians
 uniform float u_oblur;     // overlay blur / bokeh 0..1
+uniform float u_ripple;    // how strongly the pattern is rippled like it is seen through water, 0..1
+uniform float u_elec;      // strength of the electric sparkle added over any overlay, 0..1
+uniform float u_caus;      // strength of the water light (caustics) added over any overlay, 0..1
 uniform sampler2D u_tex;   // the user's own tile: the alpha channel is "ink" (1 = pattern)
 uniform float u_cinvert;   // 1 = swap ink and see-through for the user's image
 uniform float u_cwhite;    // 1 = draw the user's image in white instead of black
@@ -385,6 +388,16 @@ vec2 waterShift(vec2 uv, float aspect) {
   return off * 0.02 * u_oalpha;
 }
 
+// Slow rolling distortion of the overlay's own coordinates, so the pattern wobbles as if seen through
+// moving water. About a quarter of a cell at full strength per unit; loops with u_otime.
+vec2 rippleOffset(vec2 uv, float aspect) {
+  vec2 g = vec2(uv.x * aspect, uv.y) * u_odens * 0.45;
+  float t = u_otime;
+  vec2 off = vec2(sin(g.x * 1.3 + g.y * 2.1 + t) + 0.5 * sin(g.x * 3.1 - g.y * 1.7 - 2.0 * t),
+                  cos(g.x * 2.3 - g.y * 1.1 - t) + 0.5 * cos(g.y * 3.7 + g.x * 1.9 + 2.0 * t));
+  return off * 0.3 / u_odens;
+}
+
 float caustic(vec2 uv, float aspect) {
   // The large offset keeps the line widths of this classic caustic formula sensible.
   vec2 p = vec2(uv.x * aspect, uv.y) * u_odens * 1.4 - 250.0;
@@ -410,12 +423,65 @@ vec4 waterLayer(vec2 uv, float aspect) {
   return res;
 }
 
+// Smoke: soft grey billows that roll and swirl like moving water. The domain warping makes the
+// wisps fold into each other; every motion is a circle in u_otime, so it loops seamlessly.
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * vnoise(p);
+    p = p * 2.03 + 17.1;
+    a *= 0.5;
+  }
+  return v / 0.9375;
+}
+
+vec4 smokeLayer(vec2 uv, float aspect) {
+  vec2 g = vec2(uv.x * aspect, uv.y) * u_odens * 0.2;
+  float t = u_otime;
+  vec2 q = vec2(fbm(g + 1.4 * vec2(cos(t), sin(t))),
+                fbm(g + 5.2 + 1.4 * vec2(sin(t + 1.0), cos(t + 2.0))));
+  float r = fbm(g + 2.6 * q + 0.9 * vec2(cos(t + 3.0), sin(t + 3.0)));
+  float dens = smoothstep(0.18, 0.68 + 0.3 * u_oblur, r + 0.25 * (q.x - 0.5));
+  vec3 shade = mix(vec3(0.30, 0.32, 0.37), vec3(0.97, 0.97, 1.0), smoothstep(0.2, 0.9, r));
+  return layer(shade, dens * 0.95);
+}
+
 // The user's own picture, one copy per cell. y is flipped so the picture is upright.
 vec4 customLayer(vec2 uv, float aspect) {
   vec2 g = vec2(uv.x * aspect, uv.y) * u_odens;
   float ink = texture2D(u_tex, vec2(g.x, -g.y), u_oblur * 6.0).a;
   ink = mix(ink, 1.0 - ink, u_cinvert);
   return layer(vec3(u_cwhite), ink);
+}
+
+// Electric sparkle: thin crackling filaments that wander and flicker, with twinkling points.
+// Everything moves in loops of u_otime (period 2*pi), so the animation repeats without a jump.
+float electric(vec2 uv, float aspect) {
+  vec2 g = vec2(uv.x * aspect, uv.y) * u_odens * 0.8;
+  float t = u_otime;
+  float sharp = mix(26.0, 7.0, u_oblur);
+  float bolts = 0.0;
+  for (int n = 0; n < 3; n++) {
+    float fn = float(n);
+    vec2 path = vec2(cos(t * (1.0 + fn) + fn * 2.1), sin(t * (1.0 + fn) + fn * 2.1)) * (1.1 + 0.4 * fn);
+    vec2 q = g * (1.0 + 0.7 * fn) + path + fn * 17.3;
+    // Bend the coordinates with a second noise so the filaments are jagged, not smooth curves.
+    q += 0.9 * (vec2(vnoise(q * 2.1 + 5.0), vnoise(q * 2.1 - 9.0)) - 0.5);
+    float r = 1.0 - abs(2.0 * vnoise(q) - 1.0);
+    float flick = 0.55 + 0.45 * sin(t * (2.0 + 3.0 * fn) + fn * 1.7 + 6.0 * vnoise(q * 0.5));
+    bolts += (pow(r, sharp) + 0.18 * pow(r, sharp * 0.3)) * flick / (1.0 + 0.5 * fn);
+  }
+  // Twinkling points.
+  vec2 cg = g * 2.2;
+  vec2 cell = floor(cg);
+  vec2 f = fract(cg) - 0.5;
+  float h = hash21(cell + 7.7);
+  vec2 offs = (vec2(hash21(cell + 1.3), hash21(cell + 4.9)) - 0.5) * 0.6;
+  float d = length(f - offs);
+  float tw = pow(max(0.0, sin(t * (1.0 + floor(h * 3.0)) + TAU * h)), 6.0);
+  float spark = step(0.55, h) * tw * (1.0 - smoothstep(0.0, 0.14 + 0.2 * u_oblur, d));
+  return clamp(bolts + spark, 0.0, 1.0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -442,10 +508,13 @@ void main() {
   float fm = o > 0.5 ? fadeMask(uv, aspect) : 1.0;
 
   vec2 duv = vec2(0.0);
+  float rippleK = o > 0.5 ? u_ripple * fm : 0.0;
   if (o > 0.5 && o < 1.5) {
     duv = frostShift(uv, aspect) * fm;
   } else if (o > 1.5 && o < 2.5) {
     duv = waterShift(uv, aspect) * fm;
+  } else if (o > 11.5) {
+    duv = waterShift(uv, aspect) * fm * 0.6;   // the colours beneath the smoke swim a little
   }
 
   vec3 col = washColour(uv + duv, aspect);
@@ -455,6 +524,9 @@ void main() {
   if (abs(u_orot) > 0.0001) {
     vec2 rp = rot((uv - 0.5) * vec2(aspect, 1.0), u_orot);
     ruv = rp / vec2(aspect, 1.0) + 0.5;
+  }
+  if (rippleK > 0.001) {
+    ruv += rippleOffset(ruv, aspect) * rippleK * 2.0;
   }
 
   if (o > 0.5) {
@@ -469,11 +541,27 @@ void main() {
       L = honeycomb(ruv, aspect);
     } else if (o < 10.5) {
       L = harlequin(ruv, aspect);
-    } else {
+    } else if (o < 11.5) {
       L = customLayer(ruv, aspect);
+    } else {
+      L = smokeLayer(ruv, aspect);
     }
     float k = u_oalpha * fm;
     col = col * (1.0 - L.a * k) + L.rgb * k;
+  }
+
+  if (u_caus > 0.001 && o < 1.5 || u_caus > 0.001 && o > 2.5) {
+    // Water light over whatever overlay is chosen (the Water overlay already has its own).
+    float cm = o > 0.5 ? fadeMask(uv, aspect) : 1.0;
+    float cl = clamp(caustic(ruv, aspect), 0.0, 1.0);
+    col += vec3(0.85, 1.0, 1.0) * cl * u_caus * cm;
+  }
+
+  if (u_elec > 0.001) {
+    float em = o > 0.5 ? fadeMask(uv, aspect) : 1.0;
+    float el = electric(ruv, aspect);
+    col += vec3(0.62, 0.82, 1.0) * el * u_elec * em;
+    col += vec3(1.0) * pow(el, 3.0) * 0.5 * u_elec * em;   // hot white core
   }
 
   if (u_vigA > 0.001) {
