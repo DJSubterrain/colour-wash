@@ -1,5 +1,6 @@
 package com.example.colorwash;
 
+import android.content.Context;
 import android.graphics.Color;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
@@ -12,6 +13,9 @@ import android.os.HandlerThread;
 import android.util.Log;
 import android.view.Surface;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -21,104 +25,23 @@ import java.util.concurrent.TimeUnit;
 /**
  * Draws the colour wash with an OpenGL ES 2.0 fragment shader on its own thread.
  * All GL/EGL state is touched only on that thread; public methods just post work to it.
+ * The shader itself lives in res/raw/wash_frag.glsl.
  */
 final class WashRenderer implements Runnable {
     private static final String TAG = "ColourWash";
     private static final float TWO_PI = 6.2831855f;
+    private static final float OVERLAY_RADIANS_PER_SECOND = 0.45f;
 
     private static final String VERTEX =
             "attribute vec2 a_pos;\n"
             + "void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
-
-    /*
-     * The picture is a four-corner blend: u_c0 top-left, u_c1 top-right, u_c2 bottom-right,
-     * u_c3 bottom-left, mixed smoothly across the whole screen. Every flow option moves the
-     * sampling position through that blend:
-     *   kind 0  slide it (horizontal / vertical / diagonal), reflecting smoothly at the edges
-     *   kind 1  rotate it about the centre, so the colours orbit
-     *   kind 2  send soft rings of colour outwards / inwards over it
-     */
-    private static final String FRAGMENT =
-            "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
-            + "precision highp float;\n"
-            + "#else\n"
-            + "precision mediump float;\n"
-            + "#endif\n"
-            + "uniform vec2 u_res;\n"
-            + "uniform vec3 u_c0;\n"
-            + "uniform vec3 u_c1;\n"
-            + "uniform vec3 u_c2;\n"
-            + "uniform vec3 u_c3;\n"
-            + "uniform float u_kind;\n"
-            + "uniform vec2 u_dir;\n"
-            + "uniform float u_sign;\n"
-            + "uniform float u_scale;\n"
-            + "uniform float u_phase;\n"
-            + "uniform float u_warp;\n"
-            + "uniform float u_wtime;\n"
-            + "const float PI = 3.14159265;\n"
-            + "const float TAU = 6.28318530718;\n"
-            // Smooth 0..1..0 wave with period 2: the blend runs corner to corner and reflects back.
-            + "float pingpong(float a) {\n"
-            + "  return 0.5 + 0.5 * asin(0.95 * sin(PI * (a - 0.5))) / 1.25324;\n"
-            + "}\n"
-            // a.x runs left to right, a.y top to bottom.
-            + "vec3 tile(vec2 a) {\n"
-            + "  float fx = pingpong(a.x);\n"
-            + "  float fy = pingpong(a.y);\n"
-            + "  vec3 top = mix(u_c0, u_c1, fx);\n"
-            + "  vec3 bot = mix(u_c3, u_c2, fx);\n"
-            + "  return mix(top, bot, fy);\n"
-            + "}\n"
-            // Smooth hat weight of colour k at ring position t; the four weights sum to 1.
-            + "float weight(float t, float k) {\n"
-            + "  float d = abs(fract(t - k * 0.25 + 0.5) - 0.5) * 4.0;\n"
-            + "  float w = clamp(1.0 - d, 0.0, 1.0);\n"
-            + "  return w * w * (3.0 - 2.0 * w);\n"
-            + "}\n"
-            + "void main() {\n"
-            + "  vec2 uv = gl_FragCoord.xy / u_res;\n"
-            + "  float aspect = u_res.x / u_res.y;\n"
-            // Gentle organic bend of the coordinates; loops every 2*pi of u_wtime.
-            + "  vec2 bend = vec2(sin(uv.y * 5.0 + u_wtime) + 0.5 * sin(uv.y * 11.0 - 2.0 * u_wtime),\n"
-            + "                   cos(uv.x * 4.0 - u_wtime) + 0.5 * cos(uv.x * 9.0 + 2.0 * u_wtime));\n"
-            + "  uv += u_warp * 0.07 * bend;\n"
-            + "  vec2 q = uv - 0.5;\n"
-            + "  vec3 col;\n"
-            + "  if (u_kind < 0.5) {\n"
-            // Slide. Two tile widths per phase cycle, so the loop is seamless.
-            + "    float shift = 2.0 * u_phase;\n"
-            + "    vec2 a = vec2(0.5 + q.x * u_scale - u_dir.x * shift,\n"
-            + "                  0.5 - q.y * u_scale + u_dir.y * shift);\n"
-            + "    col = tile(a);\n"
-            + "  } else if (u_kind < 1.5) {\n"
-            // Rotate. One full turn per phase cycle.
-            + "    float ang = u_sign * TAU * u_phase;\n"
-            + "    float cs = cos(ang);\n"
-            + "    float sn = sin(ang);\n"
-            + "    vec2 r = vec2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y);\n"
-            + "    col = tile(vec2(0.5 + r.x * u_scale, 0.5 - r.y * u_scale));\n"
-            + "  } else {\n"
-            // Rings: the four colours in a loop along the distance from the centre, over the blend.
-            + "    vec2 p = vec2(q.x * aspect, q.y);\n"
-            + "    float r = length(p) / length(vec2(0.5 * aspect, 0.5));\n"
-            + "    float t = r * u_scale - u_sign * u_phase;\n"
-            + "    vec3 ring = u_c0 * weight(t, 0.0) + u_c1 * weight(t, 1.0)\n"
-            + "              + u_c2 * weight(t, 2.0) + u_c3 * weight(t, 3.0);\n"
-            + "    vec3 base = tile(vec2(0.5 + q.x, 0.5 - q.y));\n"
-            + "    col = mix(base, ring, 0.6);\n"
-            + "  }\n"
-            // Tiny noise to hide banding in slow gradients.
-            + "  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);\n"
-            + "  col += (n - 0.5) / 255.0;\n"
-            + "  gl_FragColor = vec4(col, 1.0);\n"
-            + "}\n";
 
     private static final float[] QUAD = {-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f};
 
     private final HandlerThread thread = new HandlerThread("ColourWashGL");
     private final Handler handler;
     private final FloatBuffer quad;
+    private final String fragmentSource;
     private volatile Prefs.Snapshot settings;
 
     // Touched only on the GL thread.
@@ -128,7 +51,7 @@ final class WashRenderer implements Runnable {
     private int program;
     private int aPos;
     private int uRes;
-    private final int[] uColor = new int[4];
+    private final int[] uColor = new int[Prefs.SLOTS];
     private int uKind;
     private int uDir;
     private int uSign;
@@ -136,17 +59,38 @@ final class WashRenderer implements Runnable {
     private int uPhase;
     private int uWarp;
     private int uWTime;
+    private int uOverlay;
+    private int uOAlpha;
+    private int uODens;
+    private int uOTime;
     private boolean visible;
     private long lastNanos;
     private float phase;
     private float wtime;
+    private float otime;
     private final int[] tmp = new int[1];
 
-    WashRenderer() {
+    WashRenderer(Context appContext) {
+        fragmentSource = readRaw(appContext, R.raw.wash_frag);
         thread.start();
         handler = new Handler(thread.getLooper());
         quad = ByteBuffer.allocateDirect(QUAD.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         quad.put(QUAD).position(0);
+    }
+
+    private static String readRaw(Context context, int id) {
+        try (InputStream in = context.getResources().openRawResource(id)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            return out.toString("UTF-8");
+        } catch (IOException e) {
+            Log.e(TAG, "Could not read shader", e);
+            return "";
+        }
     }
 
     // ---- Called from the main thread -------------------------------------------------------
@@ -248,9 +192,10 @@ final class WashRenderer implements Runnable {
         }
 
         Prefs.Snapshot s = settings;
-        // Both loops are periodic (1.0 and 2*pi), so wrapping keeps float precision without a visible jump.
+        // All the loops are periodic (1.0 and 2*pi), so wrapping keeps float precision without a visible jump.
         phase = (phase + dt * s.cyclesPerSecond) % 1f;
         wtime = (wtime + dt * s.cyclesPerSecond * 6f) % TWO_PI;
+        otime = (otime + dt * OVERLAY_RADIANS_PER_SECOND) % TWO_PI;
 
         EGL14.eglQuerySurface(display, eglSurface, EGL14.EGL_WIDTH, tmp, 0);
         int w = tmp[0];
@@ -263,7 +208,7 @@ final class WashRenderer implements Runnable {
         GLES20.glViewport(0, 0, w, h);
         GLES20.glUseProgram(program);
         GLES20.glUniform2f(uRes, w, h);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < Prefs.SLOTS; i++) {
             int c = s.colors[i];
             GLES20.glUniform3f(uColor[i], Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f);
         }
@@ -274,6 +219,10 @@ final class WashRenderer implements Runnable {
         GLES20.glUniform1f(uPhase, phase);
         GLES20.glUniform1f(uWarp, s.warp);
         GLES20.glUniform1f(uWTime, wtime);
+        GLES20.glUniform1f(uOverlay, s.overlay);
+        GLES20.glUniform1f(uOAlpha, s.overlayAlpha);
+        GLES20.glUniform1f(uODens, s.overlayDensity);
+        GLES20.glUniform1f(uOTime, otime);
 
         quad.position(0);
         GLES20.glEnableVertexAttribArray(aPos);
@@ -343,7 +292,7 @@ final class WashRenderer implements Runnable {
 
     private boolean buildProgram() {
         int vs = compile(GLES20.GL_VERTEX_SHADER, VERTEX);
-        int fs = compile(GLES20.GL_FRAGMENT_SHADER, FRAGMENT);
+        int fs = compile(GLES20.GL_FRAGMENT_SHADER, fragmentSource);
         if (vs == 0 || fs == 0) {
             return false;
         }
@@ -362,7 +311,7 @@ final class WashRenderer implements Runnable {
         program = p;
         aPos = GLES20.glGetAttribLocation(p, "a_pos");
         uRes = GLES20.glGetUniformLocation(p, "u_res");
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < Prefs.SLOTS; i++) {
             uColor[i] = GLES20.glGetUniformLocation(p, "u_c" + i);
         }
         uKind = GLES20.glGetUniformLocation(p, "u_kind");
@@ -372,6 +321,10 @@ final class WashRenderer implements Runnable {
         uPhase = GLES20.glGetUniformLocation(p, "u_phase");
         uWarp = GLES20.glGetUniformLocation(p, "u_warp");
         uWTime = GLES20.glGetUniformLocation(p, "u_wtime");
+        uOverlay = GLES20.glGetUniformLocation(p, "u_overlay");
+        uOAlpha = GLES20.glGetUniformLocation(p, "u_oalpha");
+        uODens = GLES20.glGetUniformLocation(p, "u_odens");
+        uOTime = GLES20.glGetUniformLocation(p, "u_otime");
         return true;
     }
 

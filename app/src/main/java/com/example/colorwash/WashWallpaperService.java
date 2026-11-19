@@ -21,7 +21,7 @@ public class WashWallpaperService extends WallpaperService {
         public void onCreate(SurfaceHolder holder) {
             super.onCreate(holder);
             prefs = Prefs.get(WashWallpaperService.this);
-            renderer = new WashRenderer();
+            renderer = new WashRenderer(getApplicationContext());
             renderer.setSettings(Prefs.load(prefs));
             // The preferences object keeps only a weak reference, so this engine (a field-held
             // listener) must stay alive for as long as we want updates. It does: it is the engine.

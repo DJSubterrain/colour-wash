@@ -1,20 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Colour Wash</string>
-    <string name="wallpaper_description">Four colours of your choice bleeding slowly into each other.</string>
+    <string name="wallpaper_description">Up to six colours of your choice bleeding slowly into each other, with optional glass, water and seasonal overlays.</string>
 
     <string name="set_wallpaper">Set as live wallpaper</string>
     <string name="set_wallpaper_hint">Opens the system preview. Changes you make here show up straight away.</string>
 
     <string name="colours_heading">Colours</string>
-    <string name="colours_hint">The four colours sit in the corners and blend into each other across the screen. Tap a corner to change its colour.</string>
+    <string name="colours_hint">The colours sit at the points shown and blend into each other across the screen. Tap a dot to change its colour.</string>
+    <string name="count_heading">Number of colours: %1$d</string>
     <string name="random_colours">Random colours</string>
+    <string name="save_palette">Save palette…</string>
+    <string name="my_palettes">My palettes…</string>
 
     <string name="direction_heading">Pattern and direction</string>
     <string name="speed_heading">Speed (far left is still)</string>
     <string name="bands_heading">Detail (how many colour repeats fit on screen)</string>
     <string name="wave_heading">Waviness</string>
-    <string name="reset_all">Reset to defaults</string>
+
+    <string name="overlay_heading">Overlay layer</string>
+    <string name="overlay_opacity">Overlay opacity: %1$d%%</string>
+    <string name="overlay_zoom">Overlay zoom (size of the pieces; for frosted glass and water, the grain)</string>
 
     <string name="fps_heading">Frame rate: %1$d fps</string>
     <string name="fps_note_lowest">Lowest battery use. Motion is steppy, like a slow slideshow, but a slow wash still drifts. Drawing work is about %1$d%% of 60 fps.</string>
@@ -22,11 +28,39 @@
     <string name="fps_note_balanced">Balanced (recommended). Smooth enough for a slow wash, with modest battery use. Drawing work is about %1$d%% of 60 fps.</string>
     <string name="fps_note_high">Smoother motion with noticeably higher battery use. Drawing work is about %1$d%% of 60 fps.</string>
     <string name="fps_note_max">Smoothest motion and the highest battery use. Fast washes look best here. Drawing work is about %1$d%% of 60 fps.</string>
-    <string name="fps_footer">Battery use rises roughly in step with the frame rate, because every frame redraws the whole screen. The wallpaper stops drawing while it is not visible (screen off, or an app covering it). Real-world impact depends on your phone.</string>
+    <string name="fps_footer">Battery use rises roughly in step with the frame rate, because every frame redraws the whole screen. The wallpaper stops drawing while it is not visible (screen off, or an app covering it). The water overlay animates gently even when the speed is set to still. Real-world impact depends on your phone.</string>
 
-    <string name="colour_n">Colour %1$d</string>
+    <string name="backup_heading">Backup</string>
+    <string name="backup_note">Save all your settings and palettes to a file, or load them back from one. You choose the file with Android’s own file picker, so the app needs no special permission.</string>
+    <string name="export_settings">Export settings…</string>
+    <string name="import_settings">Import settings…</string>
+    <string name="reset_all">Reset settings to defaults (keeps saved palettes)</string>
+
+    <string name="palette_name_hint">Palette name</string>
+    <string name="palette_replace_note">Saves the current colours. A palette with the same name will be replaced.</string>
+    <string name="save">Save</string>
+    <string name="close">Close</string>
+    <string name="delete">Delete</string>
+    <string name="palette_name_missing">Please type a name for the palette.</string>
+    <string name="palette_full">You have reached the limit of saved palettes. Delete one first.</string>
+    <string name="palette_saved">Saved “%1$s”</string>
+    <string name="palette_loaded">Loaded “%1$s”</string>
+    <string name="palettes_empty">No saved palettes yet. Use Save palette to keep the current colours.</string>
+    <string name="palettes_hint">Tap a palette to load it.</string>
+    <string name="palette_row">%1$s (%2$d colours)</string>
+    <string name="palette_delete_title">Delete palette?</string>
+    <string name="palette_delete_message">Delete “%1$s”? This cannot be undone.</string>
+
+    <string name="export_done">Settings saved to the file.</string>
+    <string name="export_failed">Could not save the file: %1$s</string>
+    <string name="import_title">Import settings?</string>
+    <string name="import_message">This replaces your current colours and settings with the ones in the file. Saved palettes in the file are added to yours, and any with the same name are replaced.</string>
+    <string name="import_button">Import</string>
+    <string name="import_done">Settings imported.</string>
+    <string name="import_failed">Could not import: %1$s</string>
+
+    <string name="colour_title">%1$s colour</string>
     <string name="hex_hint">#RRGGBB</string>
-    <string name="hue">Hue</string>
     <string name="saturation">Saturation</string>
     <string name="brightness">Brightness</string>
 </resources>

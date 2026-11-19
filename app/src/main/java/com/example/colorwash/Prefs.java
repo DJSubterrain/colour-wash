@@ -2,30 +2,164 @@ package com.example.colorwash;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 
-/** Setting keys, defaults, option tables and the snapshot the renderer reads. */
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Setting keys, defaults, option tables, saved palettes and the snapshot the renderer reads. */
 final class Prefs {
     private Prefs() {}
 
     static final String FILE = "colour_wash_prefs";
 
+    // ---- Colours --------------------------------------------------------------------------
+
     /**
-     * Colour order is top-left, top-right, bottom-right, bottom-left, i.e. clockwise round the
-     * screen, so colours that are neighbours in this list are neighbours on screen.
+     * Colours live in six fixed "slots" round the screen, clockwise from the top-left:
+     * 0 top-left, 1 top-middle, 2 top-right, 3 bottom-right, 4 bottom-middle, 5 bottom-left.
+     * The number of colours in use (2 to 6) decides which slots are active, and a colour keeps its
+     * slot when the number changes. Inactive slots are filled in with blends of their neighbours.
      */
-    static final String[] COLOR_KEYS = {"color0", "color1", "color2", "color3"};
-    static final int[] DEFAULT_COLORS = {0xFFE2F200, 0xFFD928F9, 0xFF077CEA, 0xFFCDEFCE};
+    static final int SLOTS = 6;
+    static final int MIN_COLOURS = 2;
+    static final int MAX_COLOURS = 6;
+    static final int DEF_COLOURS = 4;
+
+    static final String[] COLOR_KEYS = {"col0", "col1", "col2", "col3", "col4", "col5"};
+    static final String KEY_COLOUR_COUNT = "ncol";
+    static final String[] SLOT_NAMES = {
+            "Top left", "Top middle", "Top right", "Bottom right", "Bottom middle", "Bottom left"};
+    // The defaults reproduce the four-corner look (the middle slots are blends of their neighbours).
+    static final int[] DEFAULT_COLORS = {
+            0xFFE2F200, 0xFFDE8D7D, 0xFFD928F9, 0xFF077CEA, 0xFF6AB6DC, 0xFFCDEFCE};
+
+    // Each count's active slots include the previous count's, so adding a colour never moves another one.
+    private static final int[][] ACTIVE_SLOTS = {
+            null, null,
+            {0, 3},                  // 2: opposite corners (top-left, bottom-right)
+            {0, 2, 3},               // 3: top-left, top-right, bottom-right
+            {0, 2, 3, 5},            // 4: the four corners
+            {0, 2, 3, 4, 5},         // 5: plus bottom-middle
+            {0, 1, 2, 3, 4, 5},      // 6: plus top-middle
+    };
+
+    static boolean isActive(int slot, int count) {
+        for (int s : ACTIVE_SLOTS[clampCount(count)]) {
+            if (s == slot) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static int clampCount(int n) {
+        return Math.max(MIN_COLOURS, Math.min(MAX_COLOURS, n));
+    }
+
+    static int mixColours(int a, int b) {
+        return Color.rgb((Color.red(a) + Color.red(b) + 1) / 2,
+                (Color.green(a) + Color.green(b) + 1) / 2,
+                (Color.blue(a) + Color.blue(b) + 1) / 2);
+    }
+
+    /**
+     * Returns all six slot colours, with the unused slots filled in from the active ones.
+     * The rules are chosen so that turning an unused slot into an active one, with the colour it was
+     * showing, changes nothing else on screen.
+     */
+    static int[] expand(int[] six, int count) {
+        int[] s = six.clone();
+        switch (clampCount(count)) {
+            case 2:
+                s[2] = mixColours(s[0], s[3]);
+                s[5] = s[2];
+                s[1] = mixColours(s[0], s[2]);
+                s[4] = mixColours(s[5], s[3]);
+                break;
+            case 3:
+                s[5] = mixColours(s[0], s[3]);
+                s[1] = mixColours(s[0], s[2]);
+                s[4] = mixColours(s[3], s[5]);
+                break;
+            case 4:
+                s[1] = mixColours(s[0], s[2]);
+                s[4] = mixColours(s[3], s[5]);
+                break;
+            case 5:
+                s[1] = mixColours(s[0], s[2]);
+                break;
+            default:
+                break;
+        }
+        return s;
+    }
+
+    static int[] readColours(SharedPreferences sp) {
+        int[] c = new int[SLOTS];
+        for (int i = 0; i < SLOTS; i++) {
+            c[i] = sp.getInt(COLOR_KEYS[i], DEFAULT_COLORS[i]);
+        }
+        return c;
+    }
+
+    static int readCount(SharedPreferences sp) {
+        return clampCount(sp.getInt(KEY_COLOUR_COUNT, DEF_COLOURS));
+    }
+
+    static void putColours(SharedPreferences.Editor e, int[] six, int count) {
+        for (int i = 0; i < SLOTS; i++) {
+            e.putInt(COLOR_KEYS[i], six[i]);
+        }
+        e.putInt(KEY_COLOUR_COUNT, clampCount(count));
+    }
+
+    // ---- Presets --------------------------------------------------------------------------
+
+    static final String[] PRESET_NAMES = {
+            "Choose a preset…", "Classic (yellow, magenta, blue, mint)", "Sunset", "Ocean", "Aurora",
+            "Candy", "Forest", "Christmas (6 colours)", "Halloween (6 colours)",
+            "Peach and sky (2 colours)", "Tropical (3 colours)",
+    };
+    // Only the slots that are active for the preset's colour count need a value; the rest are filled in.
+    static final int[][] PRESETS = {
+            null,
+            DEFAULT_COLORS,
+            {0xFFFF512F, 0xFFEE3A52, 0xFFDD2476, 0xFF4A1A6B, 0xFFA46E6E, 0xFFFFC371},
+            {0xFF00C6FF, 0xFF009CFF, 0xFF0072FF, 0xFF0B1F4B, 0xFF058287, 0xFF00E5C3},
+            {0xFF00F5A0, 0xFF00E7CA, 0xFF00D9F5, 0xFF7B2FF7, 0xFF4B1D99, 0xFF1B0B3B},
+            {0xFFFF6FB5, 0xFFFFA191, 0xFFFFD36E, 0xFF7AE7FF, 0xFF96B7FF, 0xFFB388FF},
+            {0xFF1B5E20, 0xFF408C45, 0xFF66BB6A, 0xFF004D40, 0xFF608B39, 0xFFC0CA33},
+            {0xFFC62828, 0xFFF5F5F5, 0xFF2E7D32, 0xFFC62828, 0xFFFFD54F, 0xFF2E7D32},
+            {0xFFFF6D00, 0xFFFF9100, 0xFF4A148C, 0xFF120B1E, 0xFF7B1FA2, 0xFFFF6D00},
+            {0xFFFF9A9E, 0, 0, 0xFF6A8CFF, 0, 0},
+            {0xFFFF5E62, 0, 0xFFFFC371, 0xFF00C9B7, 0, 0},
+    };
+    static final int[] PRESET_COUNTS = {0, 4, 4, 4, 4, 4, 4, 6, 6, 2, 3};
+
+    // ---- Pattern, speed and so on ---------------------------------------------------------
 
     static final String KEY_DIRECTION = "direction";
     static final String KEY_SPEED = "speed";
     static final String KEY_BANDS = "bands";
     static final String KEY_WAVE = "wave";
     static final String KEY_FPS = "fps";
+    static final String KEY_OVERLAY = "overlay";
+    static final String KEY_OALPHA = "overlay_alpha";
+    static final String KEY_OZOOM = "overlay_zoom";
+    static final String KEY_PALETTES = "palettes";
 
     static final int DEF_DIRECTION = 0;
     static final int DEF_SPEED = 20;   // 0..100
     static final int DEF_BANDS = 20;   // 0..100 (20 = the blend fits on screen exactly once)
     static final int DEF_WAVE = 40;    // 0..100
+    static final int DEF_OVERLAY = 0;
+    static final int DEF_OALPHA = 45;  // percent
+    static final int DEF_OZOOM = 40;   // 0..100
 
     static final int MIN_FPS = 5;
     static final int MAX_FPS = 60;
@@ -54,26 +188,122 @@ final class Prefs {
     static final int[] DIRECTION_MODE = {0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5};
     static final int[] DIRECTION_SIGN = {1, -1, 1, -1, 1, -1, 1, -1, -1, 1, 1, -1};
 
-    static final String[] PRESET_NAMES = {
-            "Choose a preset…", "Classic (yellow, magenta, blue, mint)", "Sunset", "Ocean", "Aurora", "Candy", "Forest",
-    };
-    static final int[][] PRESETS = {
-            null,
-            DEFAULT_COLORS,
-            {0xFFFF512F, 0xFFDD2476, 0xFF4A1A6B, 0xFFFFC371},
-            {0xFF00C6FF, 0xFF0072FF, 0xFF0B1F4B, 0xFF00E5C3},
-            {0xFF00F5A0, 0xFF00D9F5, 0xFF7B2FF7, 0xFF1B0B3B},
-            {0xFFFF6FB5, 0xFFFFD36E, 0xFF7AE7FF, 0xFFB388FF},
-            {0xFF1B5E20, 0xFF66BB6A, 0xFF004D40, 0xFFC0CA33},
+    /** Index is what the shader's u_overlay expects. */
+    static final String[] OVERLAY_LABELS = {
+            "None",
+            "Frosted glass",
+            "Water",
+            "Christmas trees",
+            "Pumpkins",
+            "Snowflakes",
+            "Hearts",
+            "Stars",
+            "Bubbles",
+            "Honeycomb",
+            "Harlequin diamonds",
     };
 
     static SharedPreferences get(Context context) {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
     }
 
+    static int clamp(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    /** Puts every setting back to its default, but keeps the user's saved palettes. */
+    static void resetSettings(SharedPreferences sp) {
+        SharedPreferences.Editor e = sp.edit();
+        for (String key : new ArrayList<>(sp.getAll().keySet())) {
+            if (!KEY_PALETTES.equals(key)) {
+                e.remove(key);
+            }
+        }
+        e.apply();
+    }
+
+    // ---- Saved palettes -------------------------------------------------------------------
+
+    static final int MAX_PALETTES = 100;
+
+    static final class Palette {
+        final String name;
+        final int count;
+        final int[] colors;   // all six slots
+
+        Palette(String name, int count, int[] colors) {
+            this.name = name;
+            this.count = clampCount(count);
+            this.colors = colors.clone();
+        }
+    }
+
+    static List<Palette> loadPalettes(SharedPreferences sp) {
+        List<Palette> list = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(sp.getString(KEY_PALETTES, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                JSONArray cols = o.getJSONArray("colors");
+                if (cols.length() != SLOTS) {
+                    continue;
+                }
+                int[] c = new int[SLOTS];
+                for (int k = 0; k < SLOTS; k++) {
+                    c[k] = cols.getInt(k);
+                }
+                list.add(new Palette(o.getString("name"), o.optInt("count", DEF_COLOURS), c));
+            }
+        } catch (JSONException e) {
+            // Corrupt data: start with what we managed to read.
+        }
+        return list;
+    }
+
+    static String palettesToJson(List<Palette> list) {
+        JSONArray arr = new JSONArray();
+        try {
+            for (Palette p : list) {
+                JSONObject o = new JSONObject();
+                o.put("name", p.name);
+                o.put("count", p.count);
+                JSONArray cols = new JSONArray();
+                for (int c : p.colors) {
+                    cols.put(c);
+                }
+                o.put("colors", cols);
+                arr.put(o);
+            }
+        } catch (JSONException e) {
+            return "[]";
+        }
+        return arr.toString();
+    }
+
+    static void savePalettes(SharedPreferences sp, List<Palette> list) {
+        sp.edit().putString(KEY_PALETTES, palettesToJson(list)).apply();
+    }
+
+    /** Adds the palette, replacing one with the same name (ignoring case). Returns false if the list is full. */
+    static boolean upsertPalette(List<Palette> list, Palette p) {
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).name.equalsIgnoreCase(p.name)) {
+                list.set(i, p);
+                return true;
+            }
+        }
+        if (list.size() >= MAX_PALETTES) {
+            return false;
+        }
+        list.add(p);
+        return true;
+    }
+
+    // ---- What the renderer reads ----------------------------------------------------------
+
     /** The settings converted into what the shader and frame pacing want. */
     static final class Snapshot {
-        final int[] colors = new int[4];
+        final int[] colors = new int[SLOTS];   // all six slots, already filled in
         float kind;            // 0 linear flow, 1 circular, 2 radial
         float dirX;            // linear flow direction (right / up are positive)
         float dirY;
@@ -82,15 +312,17 @@ final class Prefs {
         float scale;
         float warp;
         int fps;
+        float overlay;         // index into OVERLAY_LABELS
+        float overlayAlpha;    // 0..1
+        float overlayDensity;  // cells per screen height
     }
 
     static Snapshot load(SharedPreferences sp) {
         Snapshot s = new Snapshot();
-        for (int i = 0; i < 4; i++) {
-            s.colors[i] = sp.getInt(COLOR_KEYS[i], DEFAULT_COLORS[i]);
-        }
-        int d = sp.getInt(KEY_DIRECTION, DEF_DIRECTION);
-        d = Math.max(0, Math.min(DIRECTION_LABELS.length - 1, d));
+        int[] expanded = expand(readColours(sp), readCount(sp));
+        System.arraycopy(expanded, 0, s.colors, 0, SLOTS);
+
+        int d = clamp(sp.getInt(KEY_DIRECTION, DEF_DIRECTION), 0, DIRECTION_LABELS.length - 1);
         float sign = DIRECTION_SIGN[d];
         s.sign = sign;
         switch (DIRECTION_MODE[d]) {
@@ -121,10 +353,16 @@ final class Prefs {
                 s.kind = 2;
                 break;
         }
-        s.cyclesPerSecond = sp.getInt(KEY_SPEED, DEF_SPEED) / 100f * 0.2f;   // 0 .. 0.2 cycles/s
-        s.scale = 0.5f + sp.getInt(KEY_BANDS, DEF_BANDS) * 0.025f;           // 0.5 .. 3 repeats on screen
-        s.warp = sp.getInt(KEY_WAVE, DEF_WAVE) / 100f;
-        s.fps = Math.max(MIN_FPS, Math.min(MAX_FPS, sp.getInt(KEY_FPS, DEF_FPS)));
+        s.cyclesPerSecond = clamp(sp.getInt(KEY_SPEED, DEF_SPEED), 0, 100) / 100f * 0.2f;   // 0 .. 0.2 cycles/s
+        s.scale = 0.5f + clamp(sp.getInt(KEY_BANDS, DEF_BANDS), 0, 100) * 0.025f;            // 0.5 .. 3 repeats
+        s.warp = clamp(sp.getInt(KEY_WAVE, DEF_WAVE), 0, 100) / 100f;
+        s.fps = clamp(sp.getInt(KEY_FPS, DEF_FPS), MIN_FPS, MAX_FPS);
+
+        s.overlay = clamp(sp.getInt(KEY_OVERLAY, DEF_OVERLAY), 0, OVERLAY_LABELS.length - 1);
+        s.overlayAlpha = clamp(sp.getInt(KEY_OALPHA, DEF_OALPHA), 0, 100) / 100f;
+        int zoom = clamp(sp.getInt(KEY_OZOOM, DEF_OZOOM), 0, 100);
+        // Zoom 0 = 36 pieces down the screen, zoom 100 = about 3.
+        s.overlayDensity = (float) (36.0 * Math.pow(0.08, zoom / 100.0));
         return s;
     }
 }

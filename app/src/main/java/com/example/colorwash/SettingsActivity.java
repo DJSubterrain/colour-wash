@@ -5,22 +5,15 @@ import android.app.AlertDialog;
 import android.app.WallpaperManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
-import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
-import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -34,21 +27,42 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import org.json.JSONException;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Random;
 
 /** Launcher screen and the wallpaper's settings page. Built in code to avoid any layout/AppCompat dependencies. */
 public class SettingsActivity extends Activity {
 
+    private static final int REQ_EXPORT = 1;
+    private static final int REQ_IMPORT = 2;
+    private static final int MAX_IMPORT_BYTES = 1_000_000;
+
     private SharedPreferences prefs;
-    private final GradientDrawable[] swatchBg = new GradientDrawable[4];
     private BlendView blend;
-    private Spinner directionSpinner;
+    private final View[] dots = new View[Prefs.SLOTS];
+    private final GradientDrawable[] dotBg = new GradientDrawable[Prefs.SLOTS];
+    private TextView countHeading;
+    private SeekBar countBar;
     private Spinner presetSpinner;
+    private Spinner directionSpinner;
+    private Spinner overlaySpinner;
     private SeekBar speedBar;
     private SeekBar bandsBar;
     private SeekBar waveBar;
+    private SeekBar opacityBar;
+    private SeekBar zoomBar;
     private SeekBar fpsBar;
+    private TextView opacityHeading;
     private TextView fpsHeading;
     private TextView fpsNote;
 
@@ -72,38 +86,58 @@ public class SettingsActivity extends Activity {
         root.addView(apply, matchWrap());
         addNote(root, getString(R.string.set_wallpaper_hint));
 
-        // --- Colours: a live preview of the blend with a colour dot in each corner
+        // --- Colours: a live preview of the blend with a dot at each colour's position
         addHeading(root, getString(R.string.colours_heading));
         FrameLayout corners = new FrameLayout(this);
-        blend = new BlendView(this, prefs);
+        blend = new BlendView(this, 16);
         corners.addView(blend, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        // Top-left, top-right, bottom-right, bottom-left (same order as the stored colours).
+        // Same order as the stored colours: top-left, top-middle, top-right, bottom-right, bottom-middle, bottom-left.
         int[] gravities = {
                 Gravity.TOP | Gravity.START,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL,
                 Gravity.TOP | Gravity.END,
                 Gravity.BOTTOM | Gravity.END,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL,
                 Gravity.BOTTOM | Gravity.START,
         };
-        for (int i = 0; i < 4; i++) {
-            final int index = i;
-            View swatch = new View(this);
+        for (int i = 0; i < Prefs.SLOTS; i++) {
+            final int slot = i;
+            View dot = new View(this);
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
             bg.setStroke(dp(3), 0xFFFFFFFF);
-            swatch.setBackground(bg);
-            swatch.setOnClickListener(v -> showColorDialog(index));
+            dot.setBackground(bg);
+            dot.setOnClickListener(v -> chooseColour(slot));
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(52), dp(52), gravities[i]);
             lp.setMargins(dp(12), dp(12), dp(12), dp(12));
-            corners.addView(swatch, lp);
-            swatchBg[i] = bg;
+            corners.addView(dot, lp);
+            dots[i] = dot;
+            dotBg[i] = bg;
         }
         root.addView(corners, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(240)));
         addNote(root, getString(R.string.colours_hint));
 
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        // --- How many colours
+        countHeading = addHeading(root, "");
+        countBar = new SeekBar(this);
+        countBar.setMax(Prefs.MAX_COLOURS - Prefs.MIN_COLOURS);
+        countBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int n = progress + Prefs.MIN_COLOURS;
+                countHeading.setText(getString(R.string.count_heading, n));
+                if (fromUser) {
+                    changeColourCount(n);
+                }
+            }
+        });
+        root.addView(countBar, matchWrap());
+
+        // --- Presets and random
+        LinearLayout presetRow = new LinearLayout(this);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
         presetSpinner = new Spinner(this);
         ArrayAdapter<String> presetAdapter = new ArrayAdapter<>(
                 this, android.R.layout.simple_spinner_item, Prefs.PRESET_NAMES);
@@ -113,12 +147,7 @@ public class SettingsActivity extends Activity {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (position > 0) {
-                    SharedPreferences.Editor e = prefs.edit();
-                    for (int i = 0; i < 4; i++) {
-                        e.putInt(Prefs.COLOR_KEYS[i], Prefs.PRESETS[position][i]);
-                    }
-                    e.apply();
-                    refreshUi();
+                    applyPreset(position);
                     presetSpinner.setSelection(0);
                 }
             }
@@ -127,36 +156,31 @@ public class SettingsActivity extends Activity {
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        buttons.addView(presetSpinner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        presetRow.addView(presetSpinner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button random = new Button(this);
         random.setText(R.string.random_colours);
         random.setOnClickListener(v -> randomiseColours());
-        buttons.addView(random, new LinearLayout.LayoutParams(
+        presetRow.addView(random, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(buttons, matchWrap());
+        root.addView(presetRow, matchWrap());
+
+        // --- Saved palettes
+        LinearLayout paletteRow = new LinearLayout(this);
+        paletteRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button savePalette = new Button(this);
+        savePalette.setText(R.string.save_palette);
+        savePalette.setOnClickListener(v -> showSavePaletteDialog());
+        paletteRow.addView(savePalette, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button myPalettes = new Button(this);
+        myPalettes.setText(R.string.my_palettes);
+        myPalettes.setOnClickListener(v -> showPalettesDialog());
+        paletteRow.addView(myPalettes, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(paletteRow, matchWrap());
 
         // --- Pattern and direction
         addHeading(root, getString(R.string.direction_heading));
-        directionSpinner = new Spinner(this);
-        ArrayAdapter<String> dirAdapter = new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_item, Prefs.DIRECTION_LABELS);
-        dirAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        directionSpinner.setAdapter(dirAdapter);
-        directionSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (position != prefs.getInt(Prefs.KEY_DIRECTION, Prefs.DEF_DIRECTION)) {
-                    prefs.edit().putInt(Prefs.KEY_DIRECTION, position).apply();
-                }
-            }
+        directionSpinner = addIndexSpinner(root, Prefs.DIRECTION_LABELS, Prefs.KEY_DIRECTION, Prefs.DEF_DIRECTION);
 
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-        root.addView(directionSpinner, matchWrap());
-
-        // --- Sliders
         addHeading(root, getString(R.string.speed_heading));
         speedBar = addSlider(root, Prefs.KEY_SPEED);
         addHeading(root, getString(R.string.bands_heading));
@@ -164,11 +188,30 @@ public class SettingsActivity extends Activity {
         addHeading(root, getString(R.string.wave_heading));
         waveBar = addSlider(root, Prefs.KEY_WAVE);
 
+        // --- Overlay layer
+        addHeading(root, getString(R.string.overlay_heading));
+        overlaySpinner = addIndexSpinner(root, Prefs.OVERLAY_LABELS, Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY);
+        opacityHeading = addHeading(root, "");
+        opacityBar = new SeekBar(this);
+        opacityBar.setMax(100);
+        opacityBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                opacityHeading.setText(getString(R.string.overlay_opacity, progress));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_OALPHA, progress).apply();
+                }
+            }
+        });
+        root.addView(opacityBar, matchWrap());
+        addHeading(root, getString(R.string.overlay_zoom));
+        zoomBar = addSlider(root, Prefs.KEY_OZOOM);
+
         // --- Frame rate, with a live battery note
         fpsHeading = addHeading(root, "");
         fpsBar = new SeekBar(this);
         fpsBar.setMax(Prefs.MAX_FPS - Prefs.MIN_FPS);
-        fpsBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        fpsBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 int fps = progress + Prefs.MIN_FPS;
@@ -177,24 +220,31 @@ public class SettingsActivity extends Activity {
                     prefs.edit().putInt(Prefs.KEY_FPS, fps).apply();
                 }
             }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-            }
         });
         root.addView(fpsBar, matchWrap());
         fpsNote = addNote(root, "");
         addNote(root, getString(R.string.fps_footer));
 
+        // --- Backup
+        addHeading(root, getString(R.string.backup_heading));
+        addNote(root, getString(R.string.backup_note));
+        LinearLayout backupRow = new LinearLayout(this);
+        backupRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button export = new Button(this);
+        export.setText(R.string.export_settings);
+        export.setOnClickListener(v -> startExport());
+        backupRow.addView(export, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button imp = new Button(this);
+        imp.setText(R.string.import_settings);
+        imp.setOnClickListener(v -> startImport());
+        backupRow.addView(imp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(backupRow, matchWrap());
+
         // --- Reset
         Button reset = new Button(this);
         reset.setText(R.string.reset_all);
         reset.setOnClickListener(v -> {
-            prefs.edit().clear().apply();
+            Prefs.resetSettings(prefs);
             refreshUi();
         });
         LinearLayout.LayoutParams resetLp = matchWrap();
@@ -204,19 +254,39 @@ public class SettingsActivity extends Activity {
         refreshUi();
     }
 
+    // ---- Keeping the widgets in step with the stored settings ---------------------------------
+
     /** Pushes the stored settings back into every widget. */
     private void refreshUi() {
-        for (int i = 0; i < 4; i++) {
-            swatchBg[i].setColor(prefs.getInt(Prefs.COLOR_KEYS[i], Prefs.DEFAULT_COLORS[i]));
-        }
-        blend.invalidate();
+        refreshColours();
         directionSpinner.setSelection(prefs.getInt(Prefs.KEY_DIRECTION, Prefs.DEF_DIRECTION));
         speedBar.setProgress(prefs.getInt(Prefs.KEY_SPEED, Prefs.DEF_SPEED));
         bandsBar.setProgress(prefs.getInt(Prefs.KEY_BANDS, Prefs.DEF_BANDS));
         waveBar.setProgress(prefs.getInt(Prefs.KEY_WAVE, Prefs.DEF_WAVE));
-        int fps = Math.max(Prefs.MIN_FPS, Math.min(Prefs.MAX_FPS, prefs.getInt(Prefs.KEY_FPS, Prefs.DEF_FPS)));
+        overlaySpinner.setSelection(Prefs.clamp(
+                prefs.getInt(Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY), 0, Prefs.OVERLAY_LABELS.length - 1));
+        opacityBar.setProgress(prefs.getInt(Prefs.KEY_OALPHA, Prefs.DEF_OALPHA));
+        zoomBar.setProgress(prefs.getInt(Prefs.KEY_OZOOM, Prefs.DEF_OZOOM));
+        int fps = Prefs.clamp(prefs.getInt(Prefs.KEY_FPS, Prefs.DEF_FPS), Prefs.MIN_FPS, Prefs.MAX_FPS);
         fpsBar.setProgress(fps - Prefs.MIN_FPS);
         updateFpsText(fps);
+        updateOpacityText();
+    }
+
+    private void refreshColours() {
+        int count = Prefs.readCount(prefs);
+        int[] raw = Prefs.readColours(prefs);
+        for (int i = 0; i < Prefs.SLOTS; i++) {
+            dotBg[i].setColor(raw[i]);
+            dots[i].setVisibility(Prefs.isActive(i, count) ? View.VISIBLE : View.GONE);
+        }
+        blend.setColours(Prefs.expand(raw, count));
+        countBar.setProgress(count - Prefs.MIN_COLOURS);
+        countHeading.setText(getString(R.string.count_heading, count));
+    }
+
+    private void updateOpacityText() {
+        opacityHeading.setText(getString(R.string.overlay_opacity, opacityBar.getProgress()));
     }
 
     private void updateFpsText(int fps) {
@@ -252,158 +322,321 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private void randomiseColours() {
-        Random random = new Random();
-        float baseHue = random.nextFloat() * 360f;
-        SharedPreferences.Editor e = prefs.edit();
-        for (int i = 0; i < 4; i++) {
-            float hue = (baseHue + i * 90f + (random.nextFloat() - 0.5f) * 50f + 360f) % 360f;
-            float sat = 0.55f + random.nextFloat() * 0.40f;
-            float val = 0.85f + random.nextFloat() * 0.15f;
-            e.putInt(Prefs.COLOR_KEYS[i], Color.HSVToColor(new float[]{hue, sat, val}));
-        }
-        e.apply();
-        refreshUi();
+    // ---- Colours ---------------------------------------------------------------------------------
+
+    private void chooseColour(final int slot) {
+        int current = prefs.getInt(Prefs.COLOR_KEYS[slot], Prefs.DEFAULT_COLORS[slot]);
+        ColourPickerDialog.show(this, getString(R.string.colour_title, Prefs.SLOT_NAMES[slot]), current,
+                colour -> {
+                    prefs.edit().putInt(Prefs.COLOR_KEYS[slot], colour | 0xFF000000).apply();
+                    refreshColours();
+                });
     }
 
-    // ---- Colour picker dialog ---------------------------------------------------------------
-
-    private void showColorDialog(final int index) {
-        final String key = Prefs.COLOR_KEYS[index];
-        final float[] hsv = new float[3];
-        Color.colorToHSV(prefs.getInt(key, Prefs.DEFAULT_COLORS[index]), hsv);
-
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(12), dp(20), 0);
-
-        final View preview = new View(this);
-        box.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
-
-        final EditText hex = new EditText(this);
-        hex.setHint(R.string.hex_hint);
-        hex.setSingleLine(true);
-        hex.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        hex.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});
-        box.addView(hex, matchWrap());
-
-        final SeekBar hue = addDialogSlider(box, getString(R.string.hue), 360, Math.round(hsv[0]));
-        final SeekBar sat = addDialogSlider(box, getString(R.string.saturation), 100, Math.round(hsv[1] * 100f));
-        final SeekBar val = addDialogSlider(box, getString(R.string.brightness), 100, Math.round(hsv[2] * 100f));
-
-        final boolean[] busy = {false};
-
-        // Initial values.
-        preview.setBackgroundColor(Color.HSVToColor(hsv));
-        busy[0] = true;
-        hex.setText(String.format("#%06X", Color.HSVToColor(hsv) & 0xFFFFFF));
-        busy[0] = false;
-
-        SeekBar.OnSeekBarChangeListener sliders = new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (!fromUser) {
-                    return;
-                }
-                hsv[0] = Math.min(359.9f, hue.getProgress());
-                hsv[1] = sat.getProgress() / 100f;
-                hsv[2] = val.getProgress() / 100f;
-                int c = Color.HSVToColor(hsv);
-                preview.setBackgroundColor(c);
-                busy[0] = true;
-                hex.setText(String.format("#%06X", c & 0xFFFFFF));
-                busy[0] = false;
+    /**
+     * Changes how many colours are in use. Slots that become active start with the colour they were
+     * already showing, so raising the number does not change how the wallpaper looks.
+     */
+    private void changeColourCount(int newCount) {
+        int oldCount = Prefs.readCount(prefs);
+        if (newCount == oldCount) {
+            return;
+        }
+        int[] raw = Prefs.readColours(prefs);
+        int[] shown = Prefs.expand(raw, oldCount);
+        for (int s = 0; s < Prefs.SLOTS; s++) {
+            if (!Prefs.isActive(s, oldCount) && Prefs.isActive(s, newCount)) {
+                raw[s] = shown[s];
             }
+        }
+        SharedPreferences.Editor e = prefs.edit();
+        Prefs.putColours(e, raw, newCount);
+        e.apply();
+        refreshColours();
+    }
 
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
+    private void applyPreset(int index) {
+        int count = Prefs.PRESET_COUNTS[index];
+        int[] full = Prefs.expand(Prefs.PRESETS[index], count);
+        SharedPreferences.Editor e = prefs.edit();
+        Prefs.putColours(e, full, count);
+        e.apply();
+        refreshColours();
+    }
 
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
+    private void randomiseColours() {
+        Random random = new Random();
+        int count = Prefs.readCount(prefs);
+        int[] raw = Prefs.readColours(prefs);
+        float baseHue = random.nextFloat() * 360f;
+        int k = 0;
+        for (int slot = 0; slot < Prefs.SLOTS; slot++) {
+            if (!Prefs.isActive(slot, count)) {
+                continue;
             }
-        };
-        hue.setOnSeekBarChangeListener(sliders);
-        sat.setOnSeekBarChangeListener(sliders);
-        val.setOnSeekBarChangeListener(sliders);
+            float hue = (baseHue + k * (360f / count) + (random.nextFloat() - 0.5f) * 40f + 360f) % 360f;
+            float sat = 0.55f + random.nextFloat() * 0.40f;
+            float val = 0.85f + random.nextFloat() * 0.15f;
+            raw[slot] = Color.HSVToColor(new float[]{hue, sat, val});
+            k++;
+        }
+        SharedPreferences.Editor e = prefs.edit();
+        Prefs.putColours(e, raw, count);
+        e.apply();
+        refreshColours();
+    }
 
-        hex.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
+    // ---- Saved palettes ----------------------------------------------------------------------------
 
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-
-            @Override
-            public void afterTextChanged(Editable e) {
-                if (busy[0]) {
-                    return;
-                }
-                String text = e.toString().trim();
-                if (!text.startsWith("#")) {
-                    text = "#" + text;
-                }
-                if (text.length() != 7) {
-                    return;
-                }
-                try {
-                    int c = Color.parseColor(text);
-                    Color.colorToHSV(c, hsv);
-                    preview.setBackgroundColor(Color.HSVToColor(hsv));
-                    // Slider updates come from code (fromUser == false), so they don't loop back.
-                    hue.setProgress(Math.round(hsv[0]));
-                    sat.setProgress(Math.round(hsv[1] * 100f));
-                    val.setProgress(Math.round(hsv[2] * 100f));
-                } catch (IllegalArgumentException ignored) {
-                    // Not a valid colour yet; keep the last good one.
-                }
-            }
-        });
+    private void showSavePaletteDialog() {
+        final EditText input = new EditText(this);
+        input.setHint(R.string.palette_name_hint);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(dp(20), dp(8), dp(20), 0);
+        wrap.addView(input, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.colour_n, index + 1))
-                .setView(box)
-                .setPositiveButton(android.R.string.ok, (d, w) -> {
-                    prefs.edit().putInt(key, Color.HSVToColor(hsv)).apply();
-                    refreshUi();
+                .setTitle(R.string.save_palette)
+                .setMessage(R.string.palette_replace_note)
+                .setView(wrap)
+                .setPositiveButton(R.string.save, (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        Toast.makeText(this, R.string.palette_name_missing, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    int count = Prefs.readCount(prefs);
+                    int[] full = Prefs.expand(Prefs.readColours(prefs), count);
+                    List<Prefs.Palette> list = Prefs.loadPalettes(prefs);
+                    if (Prefs.upsertPalette(list, new Prefs.Palette(name, count, full))) {
+                        Prefs.savePalettes(prefs, list);
+                        Toast.makeText(this, getString(R.string.palette_saved, name), Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(this, R.string.palette_full, Toast.LENGTH_LONG).show();
+                    }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
-    private SeekBar addDialogSlider(LinearLayout parent, String label, int max, int progress) {
-        TextView t = new TextView(this);
-        t.setText(label);
-        t.setPadding(0, dp(12), 0, 0);
-        parent.addView(t, matchWrap());
-        SeekBar bar = new SeekBar(this);
-        bar.setMax(max);
-        bar.setProgress(progress);
-        parent.addView(bar, matchWrap());
-        return bar;
+    private void showPalettesDialog() {
+        List<Prefs.Palette> list = Prefs.loadPalettes(prefs);
+        if (list.isEmpty()) {
+            Toast.makeText(this, R.string.palettes_empty, Toast.LENGTH_LONG).show();
+            return;
+        }
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(16), dp(4), dp(16), dp(4));
+        addNote(column, getString(R.string.palettes_hint));
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        for (final Prefs.Palette p : list) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(6), 0, dp(6));
+            row.setClickable(true);
+            row.setOnClickListener(v -> {
+                applyPalette(p);
+                holder[0].dismiss();
+            });
+
+            BlendView preview = new BlendView(this, 8);
+            preview.setColours(Prefs.expand(p.colors, p.count));
+            row.addView(preview, new LinearLayout.LayoutParams(dp(64), dp(44)));
+
+            TextView name = new TextView(this);
+            name.setText(getString(R.string.palette_row, p.name, p.count));
+            name.setTextSize(16);
+            name.setPadding(dp(12), 0, dp(8), 0);
+            row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView delete = new TextView(this);
+            delete.setText("✕");
+            delete.setTextSize(18);
+            delete.setPadding(dp(14), dp(10), dp(14), dp(10));
+            delete.setOnClickListener(v -> confirmDeletePalette(p, holder[0]));
+            row.addView(delete, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            column.addView(row, matchWrap());
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(column);
+        holder[0] = new AlertDialog.Builder(this)
+                .setTitle(R.string.my_palettes)
+                .setView(sv)
+                .setNegativeButton(R.string.close, null)
+                .show();
     }
 
-    // ---- Small UI helpers --------------------------------------------------------------------
+    private void applyPalette(Prefs.Palette p) {
+        SharedPreferences.Editor e = prefs.edit();
+        Prefs.putColours(e, p.colors, p.count);
+        e.apply();
+        refreshColours();
+        Toast.makeText(this, getString(R.string.palette_loaded, p.name), Toast.LENGTH_SHORT).show();
+    }
+
+    private void confirmDeletePalette(final Prefs.Palette p, final AlertDialog listDialog) {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.palette_delete_title)
+                .setMessage(getString(R.string.palette_delete_message, p.name))
+                .setPositiveButton(R.string.delete, (d, w) -> {
+                    List<Prefs.Palette> list = Prefs.loadPalettes(prefs);
+                    for (Iterator<Prefs.Palette> it = list.iterator(); it.hasNext(); ) {
+                        if (it.next().name.equalsIgnoreCase(p.name)) {
+                            it.remove();
+                        }
+                    }
+                    Prefs.savePalettes(prefs, list);
+                    listDialog.dismiss();
+                    if (!list.isEmpty()) {
+                        showPalettesDialog();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    // ---- Export / import -----------------------------------------------------------------------------
+
+    private void startExport() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "colour-wash-settings.json");
+        try {
+            startActivityForResult(intent, REQ_EXPORT);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, getString(R.string.export_failed, "no file picker found"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startImport() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQ_IMPORT);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, getString(R.string.import_failed, "no file picker found"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        if (requestCode == REQ_EXPORT) {
+            writeExport(uri);
+        } else if (requestCode == REQ_IMPORT) {
+            readImport(uri);
+        }
+    }
+
+    private void writeExport(Uri uri) {
+        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) {
+                throw new IOException("could not open the file");
+            }
+            out.write(SettingsIO.export(prefs).getBytes(StandardCharsets.UTF_8));
+            Toast.makeText(this, R.string.export_done, Toast.LENGTH_SHORT).show();
+        } catch (IOException | JSONException e) {
+            Toast.makeText(this, getString(R.string.export_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void readImport(Uri uri) {
+        final String text;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                throw new IOException("could not open the file");
+            }
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            int total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > MAX_IMPORT_BYTES) {
+                    throw new IOException("the file is too large to be a settings file");
+                }
+                bytes.write(buf, 0, n);
+            }
+            text = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+            SettingsIO.validate(text);
+        } catch (IOException | JSONException e) {
+            Toast.makeText(this, getString(R.string.import_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.import_title)
+                .setMessage(R.string.import_message)
+                .setPositiveButton(R.string.import_button, (d, w) -> {
+                    try {
+                        SettingsIO.apply(prefs, text);
+                        refreshUi();
+                        Toast.makeText(this, R.string.import_done, Toast.LENGTH_SHORT).show();
+                    } catch (JSONException e) {
+                        Toast.makeText(this, getString(R.string.import_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    // ---- Small UI helpers ---------------------------------------------------------------------------
+
+    /** Seek bar listener with the two rarely needed callbacks left empty. */
+    private abstract static class SimpleSeekListener implements SeekBar.OnSeekBarChangeListener {
+        @Override
+        public void onStartTrackingTouch(SeekBar seekBar) {
+        }
+
+        @Override
+        public void onStopTrackingTouch(SeekBar seekBar) {
+        }
+    }
+
+    private Spinner addIndexSpinner(LinearLayout root, String[] labels, final String key, final int def) {
+        Spinner spinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position != prefs.getInt(key, def)) {
+                    prefs.edit().putInt(key, position).apply();
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        root.addView(spinner, matchWrap());
+        return spinner;
+    }
 
     private SeekBar addSlider(LinearLayout root, final String key) {
         SeekBar bar = new SeekBar(this);
         bar.setMax(100);
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        bar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 if (fromUser) {
                     prefs.edit().putInt(key, progress).apply();
                 }
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
             }
         });
         root.addView(bar, matchWrap());
@@ -437,53 +670,5 @@ public class SettingsActivity extends Activity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    /** Shows the four-corner blend: top-left, top-right, bottom-right, bottom-left. */
-    private static final class BlendView extends View {
-        private static final int N = 32;
-        private final SharedPreferences prefs;
-        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-        private final Path clip = new Path();
-        private final RectF rect = new RectF();
-        private final Bitmap bitmap = Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888);
-        private final int[] pixels = new int[N * N];
-
-        BlendView(Context context, SharedPreferences prefs) {
-            super(context);
-            this.prefs = prefs;
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            int tl = prefs.getInt(Prefs.COLOR_KEYS[0], Prefs.DEFAULT_COLORS[0]);
-            int tr = prefs.getInt(Prefs.COLOR_KEYS[1], Prefs.DEFAULT_COLORS[1]);
-            int br = prefs.getInt(Prefs.COLOR_KEYS[2], Prefs.DEFAULT_COLORS[2]);
-            int bl = prefs.getInt(Prefs.COLOR_KEYS[3], Prefs.DEFAULT_COLORS[3]);
-            for (int y = 0; y < N; y++) {
-                float fy = y / (float) (N - 1);
-                for (int x = 0; x < N; x++) {
-                    float fx = x / (float) (N - 1);
-                    pixels[y * N + x] = lerp(lerp(tl, tr, fx), lerp(bl, br, fx), fy);
-                }
-            }
-            bitmap.setPixels(pixels, 0, N, 0, 0, N, N);
-
-            float radius = 16 * getResources().getDisplayMetrics().density;
-            rect.set(0, 0, getWidth(), getHeight());
-            clip.reset();
-            clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
-            canvas.save();
-            canvas.clipPath(clip);
-            canvas.drawBitmap(bitmap, null, rect, paint);
-            canvas.restore();
-        }
-
-        private static int lerp(int a, int b, float t) {
-            int r = Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * t);
-            int g = Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * t);
-            int bl = Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t);
-            return Color.rgb(r, g, bl);
-        }
     }
 }
