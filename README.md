@@ -12,7 +12,7 @@ Settings are now on tabs: **Colours, Pattern, Overlay, Fade, Vignette, More**.
 - **Rotation**, **blur / bokeh** and **water light** (the water overlay’s shimmer, usable over any overlay) for every overlay.
 - **Vignette** – edge colour, opacity (0 = off) and fade distance.
 - **Water ripple** – makes the pattern itself wobble like it is seen through moving water (works with every overlay).
-- **Electric sparkle** overlay – crackling blue-white filaments that glow.
+- **Energy** overlay – crackling blue-white filaments that glow.
 - **Smoke** overlay – soft billowing smoke that rolls and swirls like water.
 - Export/import now includes all of the above, including your image.
 

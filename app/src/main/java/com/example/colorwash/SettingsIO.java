@@ -36,6 +36,9 @@ final class SettingsIO {
         o.put("overlayZoom", sp.getInt(Prefs.KEY_OZOOM, Prefs.DEF_OZOOM));
         o.put("overlayRotation", sp.getInt(Prefs.KEY_OROT, Prefs.DEF_OROT));
         o.put("overlayBlur", sp.getInt(Prefs.KEY_OBLUR, Prefs.DEF_OBLUR));
+        o.put("smokeThickness", sp.getInt(Prefs.KEY_AMT_SMOKE, Prefs.DEF_AMT));
+        o.put("waterWaves", sp.getInt(Prefs.KEY_AMT_WATER, Prefs.DEF_AMT));
+        o.put("energySparking", sp.getInt(Prefs.KEY_AMT_ENERGY, Prefs.DEF_AMT));
         o.put("overlayWaterLight", sp.getInt(Prefs.KEY_CAUSTIC, 0));
         o.put("overlayRipple", sp.getInt(Prefs.KEY_RIPPLE, 0));
         o.put("customImageSwapDarkLight", sp.getInt(Prefs.KEY_CUSTOM_INVERT, 0) == 1);
@@ -117,6 +120,9 @@ final class SettingsIO {
 
         putInt(e, o, "overlayRotation", Prefs.KEY_OROT, 0, 360);
         putInt(e, o, "overlayBlur", Prefs.KEY_OBLUR, 0, 100);
+        putInt(e, o, "smokeThickness", Prefs.KEY_AMT_SMOKE, 0, 100);
+        putInt(e, o, "waterWaves", Prefs.KEY_AMT_WATER, 0, 100);
+        putInt(e, o, "energySparking", Prefs.KEY_AMT_ENERGY, 0, 100);
         putInt(e, o, "overlayWaterLight", Prefs.KEY_CAUSTIC, 0, 100);
         putInt(e, o, "overlayRipple", Prefs.KEY_RIPPLE, 0, 100);
         if (o.has("customImageSwapDarkLight")) {

@@ -30,13 +30,15 @@ uniform float u_phase;
 uniform float u_warp;
 uniform float u_wtime;
 uniform float u_overlay;   // 0 none, 1 frosted, 2 water, 3 trees, 4 pumpkins, 5 snowflakes,
-                           // 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin, 11 the user's own image, 12 smoke, 13 electric sparkle
+                           // 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin, 11 the user's own image, 12 smoke, 13 energy
 uniform float u_oalpha;    // overlay opacity 0..1
 uniform float u_odens;     // overlay cells per screen height (bigger = finer)
 uniform float u_otime;     // overlay animation time, loops every 2*pi
 uniform float u_orot;      // overlay rotation, radians
 uniform float u_oblur;     // overlay blur / bokeh 0..1
 uniform float u_ripple;    // how strongly the pattern is rippled like it is seen through water, 0..1
+uniform float u_amt;       // the chosen overlay's own amount, 0..1 (0.5 = the usual look): smoke thickness,
+                           // water waves or energy sparking
 uniform float u_caus;      // strength of the water light (caustics) added over any overlay, 0..1
 uniform sampler2D u_tex;   // the user's own tile: the alpha channel is "ink" (1 = pattern)
 uniform float u_cinvert;   // 1 = swap ink and see-through for the user's image
@@ -381,12 +383,12 @@ vec2 frostShift(vec2 uv, float aspect) {
   return n * 0.03 * u_oalpha;
 }
 
-vec2 waterShift(vec2 uv, float aspect) {
+vec2 waterShift(vec2 uv, float aspect, float amount) {
   vec2 g = vec2(uv.x * aspect, uv.y) * u_odens * 0.9;
   float t = u_otime;
   vec2 off = vec2(sin(g.x * 1.3 + g.y * 2.1 + t) + 0.5 * sin(g.x * 3.1 - g.y * 1.7 - 2.0 * t),
                   cos(g.x * 2.3 - g.y * 1.1 - t) + 0.5 * cos(g.y * 3.7 + g.x * 1.9 + 2.0 * t));
-  return off * 0.02 * u_oalpha;
+  return off * 0.02 * u_oalpha * amount;
 }
 
 // Slow rolling distortion of the overlay's own coordinates, so the pattern wobbles as if seen through
@@ -399,9 +401,9 @@ vec2 rippleOffset(vec2 uv, float aspect) {
   return off * 0.3 / u_odens;
 }
 
-float caustic(vec2 uv, float aspect) {
+float caustic(vec2 uv, float aspect, float scale) {
   // The large offset keeps the line widths of this classic caustic formula sensible.
-  vec2 p = vec2(uv.x * aspect, uv.y) * u_odens * 1.4 - 250.0;
+  vec2 p = vec2(uv.x * aspect, uv.y) * u_odens * 1.4 * scale - 250.0;
   vec2 i = p;
   float c = 1.0;
   float inten = 0.005;
@@ -418,7 +420,8 @@ float caustic(vec2 uv, float aspect) {
 }
 
 vec4 waterLayer(vec2 uv, float aspect) {
-  float c = clamp(caustic(uv, aspect), 0.0, 1.0);
+  // The waves setting makes the light pattern finer and busier (or broader and calmer).
+  float c = clamp(caustic(uv, aspect, 0.6 + 0.8 * u_amt), 0.0, 1.0);
   vec4 res = layer(vec3(0.45, 0.78, 1.0), 0.55);
   res = over(res, layer(vec3(0.9, 1.0, 1.0), c));
   return res;
@@ -445,7 +448,9 @@ vec4 smokeLayer(vec2 uv, float aspect) {
   vec2 q = vec2(fbm(g + 1.4 * vec2(cos(t), sin(t))),
                 fbm(g + 5.2 + 1.4 * vec2(sin(t + 1.0), cos(t + 2.0))));
   float r = fbm(g + 2.6 * q + 0.9 * vec2(cos(t + 3.0), sin(t + 3.0)));
-  float dens = smoothstep(0.18, 0.68 + 0.3 * u_oblur, r + 0.25 * (q.x - 0.5));
+  // Thickness moves the cut-off: low = thin wisps, high = dense banks of smoke.
+  float thick = (0.5 - u_amt) * 0.5;
+  float dens = smoothstep(0.18 + thick, 0.68 + thick + 0.3 * u_oblur, r + 0.25 * (q.x - 0.5));
   vec3 shade = mix(vec3(0.30, 0.32, 0.37), vec3(0.97, 0.97, 1.0), smoothstep(0.2, 0.9, r));
   return layer(shade, dens * 0.95);
 }
@@ -483,8 +488,8 @@ float electric(vec2 uv, float aspect) {
   vec2 offs = (vec2(hash21(cell + 1.3), hash21(cell + 4.9)) - 0.5) * 0.6;
   float d = length(f - offs);
   float tw = pow(max(0.0, sin(t * (1.0 + floor(h * 3.0)) + TAU * h)), 6.0);
-  float spark = step(0.55, h) * tw * (1.0 - smoothstep(0.0, 0.14 + 0.2 * u_oblur, d));
-  return clamp(bolts + spark, 0.0, 1.0);
+  float spark = step(1.0 - 0.9 * u_amt, h) * tw * (1.0 - smoothstep(0.0, 0.14 + 0.2 * u_oblur, d));
+  return clamp(bolts * mix(0.15, 1.85, u_amt) + spark, 0.0, 1.0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -515,9 +520,9 @@ void main() {
   if (o > 0.5 && o < 1.5) {
     duv = frostShift(uv, aspect) * fm;
   } else if (o > 1.5 && o < 2.5) {
-    duv = waterShift(uv, aspect) * fm;
+    duv = waterShift(uv, aspect, 0.15 + 1.7 * u_amt) * fm;
   } else if (o > 11.5) {
-    duv = waterShift(uv, aspect) * fm * 0.6;   // the colours beneath the smoke swim a little
+    duv = waterShift(uv, aspect, 1.0) * fm * 0.6;   // the colours beneath the smoke swim a little
   }
 
   vec3 col = washColour(uv + duv, aspect);
@@ -566,7 +571,7 @@ void main() {
   if (u_caus > 0.001 && o < 1.5 || u_caus > 0.001 && o > 2.5) {
     // Water light over whatever overlay is chosen (the Water overlay already has its own).
     float cm = o > 0.5 ? fadeMask(uv, aspect) : 1.0;
-    float cl = clamp(caustic(ruv, aspect), 0.0, 1.0);
+    float cl = clamp(caustic(ruv, aspect, 1.0), 0.0, 1.0);
     col += vec3(0.85, 1.0, 1.0) * cl * u_caus * cm;
   }
 

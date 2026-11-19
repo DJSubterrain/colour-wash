@@ -81,6 +81,13 @@ public class SettingsActivity extends Activity {
     private SeekBar rotBar;
     private SeekBar blurBar;
     private SeekBar causBar;
+    // Extra controls that only show for one overlay: smoke thickness, water waves, energy sparking.
+    private final LinearLayout[] amtGroups = new LinearLayout[3];
+    private final SeekBar[] amtBars = new SeekBar[3];
+    private final TextView[] amtHeadings = new TextView[3];
+    private static final int[] AMT_OVERLAY = {Prefs.OVERLAY_SMOKE, Prefs.OVERLAY_WATER, Prefs.OVERLAY_ENERGY};
+    private static final String[] AMT_KEY = {Prefs.KEY_AMT_SMOKE, Prefs.KEY_AMT_WATER, Prefs.KEY_AMT_ENERGY};
+    private static final int[] AMT_LABEL = {R.string.amt_smoke, R.string.amt_water, R.string.amt_energy};
     private TextView causHeading;
     private SeekBar rippleBar;
     private TextView rippleHeading;
@@ -273,6 +280,29 @@ public class SettingsActivity extends Activity {
         // --- Overlay layer
         addHeading(overlayPage, getString(R.string.overlay_heading));
         overlaySpinner = addOverlaySpinner(overlayPage);
+
+        // --- Controls for just one overlay (shown only while that overlay is chosen)
+        for (int i = 0; i < 3; i++) {
+            final int n = i;
+            LinearLayout group = new LinearLayout(this);
+            group.setOrientation(LinearLayout.VERTICAL);
+            amtHeadings[i] = addHeading(group, "");
+            amtBars[i] = new SeekBar(this);
+            amtBars[i].setMax(100);
+            amtBars[i].setOnSeekBarChangeListener(new SimpleSeekListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    amtHeadings[n].setText(getString(AMT_LABEL[n], progress));
+                    if (fromUser) {
+                        prefs.edit().putInt(AMT_KEY[n], progress).apply();
+                    }
+                }
+            });
+            group.addView(amtBars[i], matchWrap());
+            overlayPage.addView(group, matchWrap());
+            amtGroups[i] = group;
+        }
+        updateOverlayControls();
 
         // --- My own image (used when the overlay is "My own image")
         addHeading(overlayPage, getString(R.string.custom_heading));
@@ -557,6 +587,11 @@ public class SettingsActivity extends Activity {
         blurHeading.setText(getString(R.string.overlay_blur, blurBar.getProgress()));
         rippleBar.setProgress(prefs.getInt(Prefs.KEY_RIPPLE, 0));
         rippleHeading.setText(getString(R.string.overlay_ripple, rippleBar.getProgress()));
+        for (int i = 0; i < amtBars.length; i++) {
+            amtBars[i].setProgress(prefs.getInt(AMT_KEY[i], Prefs.DEF_AMT));
+            amtHeadings[i].setText(getString(AMT_LABEL[i], amtBars[i].getProgress()));
+        }
+        updateOverlayControls();
         causBar.setProgress(prefs.getInt(Prefs.KEY_CAUSTIC, 0));
         causHeading.setText(getString(R.string.overlay_caustic, causBar.getProgress()));
         invertBox.setChecked(prefs.getInt(Prefs.KEY_CUSTOM_INVERT, 0) == 1);
@@ -891,6 +926,7 @@ public class SettingsActivity extends Activity {
                 if (prefs.getInt(Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY) != Prefs.OVERLAY_CUSTOM) {
                     prefs.edit().putInt(Prefs.KEY_OVERLAY, Prefs.OVERLAY_CUSTOM).apply();
                     overlaySpinner.setSelection(Prefs.overlayPosition(Prefs.OVERLAY_CUSTOM));
+                    updateOverlayControls();
                 }
             } catch (IOException | RuntimeException e) {
                 Toast.makeText(this, getString(R.string.custom_failed, e.getMessage()), Toast.LENGTH_LONG).show();
@@ -968,6 +1004,16 @@ public class SettingsActivity extends Activity {
         }
     }
 
+    /** Shows the extra slider (if any) that belongs to the overlay that is currently chosen. */
+    private void updateOverlayControls() {
+        int overlay = prefs.getInt(Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY);
+        for (int i = 0; i < amtGroups.length; i++) {
+            if (amtGroups[i] != null) {
+                amtGroups[i].setVisibility(AMT_OVERLAY[i] == overlay ? View.VISIBLE : View.GONE);
+            }
+        }
+    }
+
     /** The overlay list, shown in Prefs.OVERLAY_ORDER; what is stored is the overlay's own index. */
     private Spinner addOverlaySpinner(LinearLayout page) {
         String[] labels = new String[Prefs.OVERLAY_ORDER.length];
@@ -985,6 +1031,7 @@ public class SettingsActivity extends Activity {
                 if (overlay != prefs.getInt(Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY)) {
                     prefs.edit().putInt(Prefs.KEY_OVERLAY, overlay).apply();
                 }
+                updateOverlayControls();
             }
 
             @Override

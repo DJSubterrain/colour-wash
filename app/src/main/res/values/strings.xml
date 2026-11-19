@@ -98,6 +98,10 @@
     <string name="overlay_ripple">Water ripple: %1$d%%</string>
     <string name="overlay_ripple_note">Makes the pattern itself wobble and flow as if you were seeing it through moving water. Far left is off. It works with every overlay except None, and it follows the fade line.</string>
 
+    <string name="amt_smoke">Smoke thickness: %1$d%% (far left is thin wisps)</string>
+    <string name="amt_water">Amount of waves: %1$d%% (far left is calm)</string>
+    <string name="amt_energy">Amount of sparking: %1$d%% (far left is a few filaments)</string>
+
     <string name="vig_intro">Darkens or tints the edges of the screen. Raise the opacity to turn it on.</string>
     <string name="vig_colour">Edge colour…</string>
     <string name="vig_opacity">Vignette opacity: %1$d%% (far left is off)</string>

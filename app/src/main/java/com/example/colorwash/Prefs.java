@@ -166,6 +166,11 @@ final class Prefs {
     static final String KEY_OROT = "overlay_rot";          // degrees 0..359
     static final String KEY_OBLUR = "overlay_blur";        // 0..100
     static final String KEY_RIPPLE = "overlay_ripple";     // 0..100, pattern wobbles like seen through water
+    static final String KEY_AMT_SMOKE = "amt_smoke";       // 0..100: how thick the smoke is
+    static final String KEY_AMT_WATER = "amt_water";       // 0..100: how many waves the water has
+    static final String KEY_AMT_ENERGY = "amt_energy";     // 0..100: how much the energy sparks
+    static final int DEF_AMT = 50;
+    static final int OVERLAY_WATER = 2, OVERLAY_SMOKE = 12, OVERLAY_ENERGY = 13;
     static final String KEY_CAUSTIC = "overlay_caustic";   // 0..100, water light over any overlay
     static final String KEY_CUSTOM_VER = "custom_ver";     // changes whenever the user's tile image changes
     static final String KEY_CUSTOM_INVERT = "custom_invert";
@@ -238,7 +243,7 @@ final class Prefs {
             "Harlequin diamonds",
             "My own image",
             "Smoke",
-            "Electric sparkle",
+            "Energy",
     };
     static final int OVERLAY_CUSTOM = 11;
 
@@ -418,6 +423,7 @@ final class Prefs {
         float overlayRot;      // radians
         float overlayBlur;     // 0..1
         float caustic;        // 0..1
+        float amount = 0.5f;   // the chosen overlay's own amount (smoke / water / energy), 0..1
         float ripple;         // 0..1
         long customVersion;
         float customInvert;    // 0 or 1
@@ -479,6 +485,16 @@ final class Prefs {
         s.overlayRot = (float) Math.toRadians(clamp(sp.getInt(KEY_OROT, DEF_OROT), 0, 360));
         s.overlayBlur = clamp(sp.getInt(KEY_OBLUR, DEF_OBLUR), 0, 100) / 100f;
         s.ripple = clamp(sp.getInt(KEY_RIPPLE, 0), 0, 100) / 100f;
+        int amtPct = DEF_AMT;
+        int ov = (int) s.overlay;
+        if (ov == OVERLAY_SMOKE) {
+            amtPct = sp.getInt(KEY_AMT_SMOKE, DEF_AMT);
+        } else if (ov == OVERLAY_WATER) {
+            amtPct = sp.getInt(KEY_AMT_WATER, DEF_AMT);
+        } else if (ov == OVERLAY_ENERGY) {
+            amtPct = sp.getInt(KEY_AMT_ENERGY, DEF_AMT);
+        }
+        s.amount = clamp(amtPct, 0, 100) / 100f;
         s.caustic = clamp(sp.getInt(KEY_CAUSTIC, 0), 0, 100) / 100f;
         s.customVersion = sp.getLong(KEY_CUSTOM_VER, 0L);
         s.customInvert = sp.getInt(KEY_CUSTOM_INVERT, 0) == 1 ? 1f : 0f;
