@@ -10,8 +10,20 @@ android {
         applicationId = "com.example.colorwash"
         minSdk = 24
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.3"
+        versionCode = 7
+        versionName = "1.3.1"
+    }
+
+    // A fixed signing key kept in the repository, so every build is signed the same way and a new
+    // build installs over the old one (keeping its settings). This is a personal build key, not a
+    // store key: keep the repository private.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("colourwash.keystore")
+            storePassword = "colourwash"
+            keyAlias = "colourwash"
+            keyPassword = "colourwash"
+        }
     }
 
     buildTypes {
