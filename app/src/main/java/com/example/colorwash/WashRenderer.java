@@ -77,7 +77,6 @@ final class WashRenderer implements Runnable {
     private int uORot;
     private int uOBlur;
     private int uCaus;
-    private int uElec;
     private int uRipple;
     private int uTex;
     private int uCInvert;
@@ -256,7 +255,6 @@ final class WashRenderer implements Runnable {
         GLES20.glUniform1f(uORot, s.overlayRot);
         GLES20.glUniform1f(uOBlur, s.overlayBlur);
         GLES20.glUniform1f(uCaus, s.caustic);
-        GLES20.glUniform1f(uElec, s.electric);
         GLES20.glUniform1f(uRipple, s.ripple);
         GLES20.glUniform1f(uCInvert, s.customInvert);
         GLES20.glUniform1f(uCWhite, s.customWhite);
@@ -402,7 +400,6 @@ final class WashRenderer implements Runnable {
         uORot = GLES20.glGetUniformLocation(p, "u_orot");
         uOBlur = GLES20.glGetUniformLocation(p, "u_oblur");
         uCaus = GLES20.glGetUniformLocation(p, "u_caus");
-        uElec = GLES20.glGetUniformLocation(p, "u_elec");
         uRipple = GLES20.glGetUniformLocation(p, "u_ripple");
         uTex = GLES20.glGetUniformLocation(p, "u_tex");
         uCInvert = GLES20.glGetUniformLocation(p, "u_cinvert");

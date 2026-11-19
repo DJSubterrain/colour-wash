@@ -82,10 +82,8 @@ public class SettingsActivity extends Activity {
     private SeekBar blurBar;
     private SeekBar causBar;
     private TextView causHeading;
-    private SeekBar elecBar;
     private SeekBar rippleBar;
     private TextView rippleHeading;
-    private TextView elecHeading;
     private TextView rotHeading;
     private TextView blurHeading;
     private ImageView tilePreview;
@@ -274,7 +272,7 @@ public class SettingsActivity extends Activity {
 
         // --- Overlay layer
         addHeading(overlayPage, getString(R.string.overlay_heading));
-        overlaySpinner = addIndexSpinner(overlayPage, Prefs.OVERLAY_LABELS, Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY);
+        overlaySpinner = addOverlaySpinner(overlayPage);
 
         // --- My own image (used when the overlay is "My own image")
         addHeading(overlayPage, getString(R.string.custom_heading));
@@ -372,20 +370,6 @@ public class SettingsActivity extends Activity {
         });
         overlayPage.addView(causBar, matchWrap());
         addNote(overlayPage, getString(R.string.overlay_caustic_note));
-        elecHeading = addHeading(overlayPage, "");
-        elecBar = new SeekBar(this);
-        elecBar.setMax(100);
-        elecBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                elecHeading.setText(getString(R.string.overlay_electric, progress));
-                if (fromUser) {
-                    prefs.edit().putInt(Prefs.KEY_ELECTRIC, progress).apply();
-                }
-            }
-        });
-        overlayPage.addView(elecBar, matchWrap());
-        addNote(overlayPage, getString(R.string.overlay_electric_note));
 
         // --- Frame rate, with a live battery note
         fpsHeading = addHeading(morePage, "");
@@ -556,8 +540,8 @@ public class SettingsActivity extends Activity {
         speedBar.setProgress(prefs.getInt(Prefs.KEY_SPEED, Prefs.DEF_SPEED));
         bandsBar.setProgress(prefs.getInt(Prefs.KEY_BANDS, Prefs.DEF_BANDS));
         waveBar.setProgress(prefs.getInt(Prefs.KEY_WAVE, Prefs.DEF_WAVE));
-        overlaySpinner.setSelection(Prefs.clamp(
-                prefs.getInt(Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY), 0, Prefs.OVERLAY_LABELS.length - 1));
+        overlaySpinner.setSelection(Prefs.overlayPosition(Prefs.clamp(
+                prefs.getInt(Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY), 0, Prefs.OVERLAY_LABELS.length - 1)));
         opacityBar.setProgress(prefs.getInt(Prefs.KEY_OALPHA, Prefs.DEF_OALPHA));
         zoomBar.setProgress(prefs.getInt(Prefs.KEY_OZOOM, Prefs.DEF_OZOOM));
         int fps = Prefs.clamp(prefs.getInt(Prefs.KEY_FPS, Prefs.DEF_FPS), Prefs.MIN_FPS, Prefs.MAX_FPS);
@@ -573,8 +557,6 @@ public class SettingsActivity extends Activity {
         blurHeading.setText(getString(R.string.overlay_blur, blurBar.getProgress()));
         rippleBar.setProgress(prefs.getInt(Prefs.KEY_RIPPLE, 0));
         rippleHeading.setText(getString(R.string.overlay_ripple, rippleBar.getProgress()));
-        elecBar.setProgress(prefs.getInt(Prefs.KEY_ELECTRIC, 0));
-        elecHeading.setText(getString(R.string.overlay_electric, elecBar.getProgress()));
         causBar.setProgress(prefs.getInt(Prefs.KEY_CAUSTIC, 0));
         causHeading.setText(getString(R.string.overlay_caustic, causBar.getProgress()));
         invertBox.setChecked(prefs.getInt(Prefs.KEY_CUSTOM_INVERT, 0) == 1);
@@ -908,7 +890,7 @@ public class SettingsActivity extends Activity {
                 refreshTilePreview();
                 if (prefs.getInt(Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY) != Prefs.OVERLAY_CUSTOM) {
                     prefs.edit().putInt(Prefs.KEY_OVERLAY, Prefs.OVERLAY_CUSTOM).apply();
-                    overlaySpinner.setSelection(Prefs.OVERLAY_CUSTOM);
+                    overlaySpinner.setSelection(Prefs.overlayPosition(Prefs.OVERLAY_CUSTOM));
                 }
             } catch (IOException | RuntimeException e) {
                 Toast.makeText(this, getString(R.string.custom_failed, e.getMessage()), Toast.LENGTH_LONG).show();
@@ -984,6 +966,33 @@ public class SettingsActivity extends Activity {
         @Override
         public void onStopTrackingTouch(SeekBar seekBar) {
         }
+    }
+
+    /** The overlay list, shown in Prefs.OVERLAY_ORDER; what is stored is the overlay's own index. */
+    private Spinner addOverlaySpinner(LinearLayout page) {
+        String[] labels = new String[Prefs.OVERLAY_ORDER.length];
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = Prefs.OVERLAY_LABELS[Prefs.OVERLAY_ORDER[i]];
+        }
+        Spinner spinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                int overlay = Prefs.OVERLAY_ORDER[position];
+                if (overlay != prefs.getInt(Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY)) {
+                    prefs.edit().putInt(Prefs.KEY_OVERLAY, overlay).apply();
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        page.addView(spinner, matchWrap());
+        return spinner;
     }
 
     private Spinner addIndexSpinner(LinearLayout root, String[] labels, final String key, final int def) {

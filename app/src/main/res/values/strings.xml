@@ -95,9 +95,6 @@
     <string name="overlay_caustic">Water light: %1$d%%</string>
     <string name="overlay_caustic_note">Adds the shimmering light of the water overlay on top of any overlay (or on its own with None). Far left is off. It follows the overlay’s zoom, rotation, blur and fade line.</string>
 
-    <string name="overlay_electric">Electric sparkle: %1$d%%</string>
-    <string name="overlay_electric_note">Thin crackling blue-white filaments and twinkling points that flicker and drift, added over any overlay (or on its own). Far left is off. It follows the overlay’s zoom, rotation, blur and fade line, and it animates even when the speed is still.</string>
-
     <string name="overlay_ripple">Water ripple: %1$d%%</string>
     <string name="overlay_ripple_note">Makes the pattern itself wobble and flow as if you were seeing it through moving water. Far left is off. It works with every overlay except None, and it follows the fade line.</string>
 

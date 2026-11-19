@@ -166,7 +166,6 @@ final class Prefs {
     static final String KEY_OROT = "overlay_rot";          // degrees 0..359
     static final String KEY_OBLUR = "overlay_blur";        // 0..100
     static final String KEY_RIPPLE = "overlay_ripple";     // 0..100, pattern wobbles like seen through water
-    static final String KEY_ELECTRIC = "overlay_electric"; // 0..100, electric sparkle over any overlay
     static final String KEY_CAUSTIC = "overlay_caustic";   // 0..100, water light over any overlay
     static final String KEY_CUSTOM_VER = "custom_ver";     // changes whenever the user's tile image changes
     static final String KEY_CUSTOM_INVERT = "custom_invert";
@@ -239,8 +238,25 @@ final class Prefs {
             "Harlequin diamonds",
             "My own image",
             "Smoke",
+            "Electric sparkle",
     };
     static final int OVERLAY_CUSTOM = 11;
+
+    /**
+     * The order the overlays are listed in the settings: None first, then alphabetical, with the
+     * user's own image last. The stored value is still the index into OVERLAY_LABELS (that is what the
+     * shader uses), so the list can be reordered without changing anyone's saved settings.
+     */
+    static final int[] OVERLAY_ORDER = {0, 8, 3, 13, 1, 10, 6, 9, 4, 12, 5, 7, 2, 11};
+
+    static int overlayPosition(int overlayIndex) {
+        for (int i = 0; i < OVERLAY_ORDER.length; i++) {
+            if (OVERLAY_ORDER[i] == overlayIndex) {
+                return i;
+            }
+        }
+        return 0;
+    }
 
     static SharedPreferences get(Context context) {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
@@ -402,7 +418,6 @@ final class Prefs {
         float overlayRot;      // radians
         float overlayBlur;     // 0..1
         float caustic;        // 0..1
-        float electric;       // 0..1
         float ripple;         // 0..1
         long customVersion;
         float customInvert;    // 0 or 1
@@ -464,7 +479,6 @@ final class Prefs {
         s.overlayRot = (float) Math.toRadians(clamp(sp.getInt(KEY_OROT, DEF_OROT), 0, 360));
         s.overlayBlur = clamp(sp.getInt(KEY_OBLUR, DEF_OBLUR), 0, 100) / 100f;
         s.ripple = clamp(sp.getInt(KEY_RIPPLE, 0), 0, 100) / 100f;
-        s.electric = clamp(sp.getInt(KEY_ELECTRIC, 0), 0, 100) / 100f;
         s.caustic = clamp(sp.getInt(KEY_CAUSTIC, 0), 0, 100) / 100f;
         s.customVersion = sp.getLong(KEY_CUSTOM_VER, 0L);
         s.customInvert = sp.getInt(KEY_CUSTOM_INVERT, 0) == 1 ? 1f : 0f;

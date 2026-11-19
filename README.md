@@ -9,9 +9,10 @@ Settings are now on tabs: **Colours, Pattern, Overlay, Fade, Vignette, More**.
 - **Blend centre** – drag the crosshair on the colour box to move where the middle of the blend sits.
 - **Fade line** (Fade tab) – draw a line on a screen-shaped box; the overlay fades out across it. Drag the white end dots to adjust, drag the amber dot to bend the line toward it, and use *Gravity* for how strongly. *Swap sides* flips which side keeps the pattern.
 - **My own image** (Overlay tab) – choose a picture (PNG recommended). It is cut to a square and repeated as the pattern. Dark = pattern, light = see-through; a picture with a transparent background uses its shape. Options to swap dark/light and to draw in white.
-- **Rotation**, **blur / bokeh** **water light** (the water overlay’s shimmer) and **electric sparkle** (crackling filaments), both usable over any overlay, for every overlay.
+- **Rotation**, **blur / bokeh** and **water light** (the water overlay’s shimmer, usable over any overlay) for every overlay.
 - **Vignette** – edge colour, opacity (0 = off) and fade distance.
 - **Water ripple** – makes the pattern itself wobble like it is seen through moving water (works with every overlay).
+- **Electric sparkle** overlay – crackling blue-white filaments that glow.
 - **Smoke** overlay – soft billowing smoke that rolls and swirls like water.
 - Export/import now includes all of the above, including your image.
 

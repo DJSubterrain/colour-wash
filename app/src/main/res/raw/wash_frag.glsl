@@ -30,14 +30,13 @@ uniform float u_phase;
 uniform float u_warp;
 uniform float u_wtime;
 uniform float u_overlay;   // 0 none, 1 frosted, 2 water, 3 trees, 4 pumpkins, 5 snowflakes,
-                           // 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin, 11 the user's own image, 12 smoke
+                           // 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin, 11 the user's own image, 12 smoke, 13 electric sparkle
 uniform float u_oalpha;    // overlay opacity 0..1
 uniform float u_odens;     // overlay cells per screen height (bigger = finer)
 uniform float u_otime;     // overlay animation time, loops every 2*pi
 uniform float u_orot;      // overlay rotation, radians
 uniform float u_oblur;     // overlay blur / bokeh 0..1
 uniform float u_ripple;    // how strongly the pattern is rippled like it is seen through water, 0..1
-uniform float u_elec;      // strength of the electric sparkle added over any overlay, 0..1
 uniform float u_caus;      // strength of the water light (caustics) added over any overlay, 0..1
 uniform sampler2D u_tex;   // the user's own tile: the alpha channel is "ink" (1 = pattern)
 uniform float u_cinvert;   // 1 = swap ink and see-through for the user's image
@@ -143,9 +142,11 @@ vec3 washColour(vec2 uv, float aspect) {
 // ---------------------------------------------------------------------------------------------
 
 float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+  // Small intermediate numbers on purpose: a hash that blows numbers up can give a cell's corner
+  // different values in different places on some phone GPUs, which shows up as hard-edged blocks.
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 float vnoise(vec2 p) {
@@ -425,12 +426,14 @@ vec4 waterLayer(vec2 uv, float aspect) {
 
 // Smoke: soft grey billows that roll and swirl like moving water. The domain warping makes the
 // wisps fold into each other; every motion is a circle in u_otime, so it loops seamlessly.
+// The noise coordinates are kept small (the octave offsets are wrapped) so that every phone's
+// graphics chip computes identical values at a cell's corners; otherwise hard-edged blocks appear.
 float fbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
   for (int i = 0; i < 4; i++) {
     v += a * vnoise(p);
-    p = p * 2.03 + 17.1;
+    p = mat2(0.8, -0.6, 0.6, 0.8) * p * 2.03 + vec2(7.0, 3.0);   // turned each octave so no grid lines up
     a *= 0.5;
   }
   return v / 0.9375;
@@ -543,11 +546,21 @@ void main() {
       L = harlequin(ruv, aspect);
     } else if (o < 11.5) {
       L = customLayer(ruv, aspect);
-    } else {
+    } else if (o < 12.5) {
       L = smokeLayer(ruv, aspect);
+    } else {
+      L = vec4(0.0);
     }
-    float k = u_oalpha * fm;
-    col = col * (1.0 - L.a * k) + L.rgb * k;
+    if (o > 12.5) {
+      // Electric sparkle glows: it is added to the colours (blue-white, with a hot white core)
+      // instead of being laid over them. Opacity sets how bright it is.
+      float el = electric(ruv, aspect);
+      float k = clamp(u_oalpha * 2.0, 0.0, 1.0) * fm;
+      col += (vec3(0.62, 0.82, 1.0) * el + vec3(1.0) * pow(el, 3.0) * 0.5) * k;
+    } else {
+      float k = u_oalpha * fm;
+      col = col * (1.0 - L.a * k) + L.rgb * k;
+    }
   }
 
   if (u_caus > 0.001 && o < 1.5 || u_caus > 0.001 && o > 2.5) {
@@ -555,13 +568,6 @@ void main() {
     float cm = o > 0.5 ? fadeMask(uv, aspect) : 1.0;
     float cl = clamp(caustic(ruv, aspect), 0.0, 1.0);
     col += vec3(0.85, 1.0, 1.0) * cl * u_caus * cm;
-  }
-
-  if (u_elec > 0.001) {
-    float em = o > 0.5 ? fadeMask(uv, aspect) : 1.0;
-    float el = electric(ruv, aspect);
-    col += vec3(0.62, 0.82, 1.0) * el * u_elec * em;
-    col += vec3(1.0) * pow(el, 3.0) * 0.5 * u_elec * em;   // hot white core
   }
 
   if (u_vigA > 0.001) {
