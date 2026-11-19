@@ -8,6 +8,8 @@ import android.opengl.EGLContext;
 import android.opengl.EGLDisplay;
 import android.opengl.EGLSurface;
 import android.opengl.GLES20;
+import android.opengl.GLUtils;
+import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
@@ -41,6 +43,7 @@ final class WashRenderer implements Runnable {
     private final HandlerThread thread = new HandlerThread("ColourWashGL");
     private final Handler handler;
     private final FloatBuffer quad;
+    private final Context appContext;
     private final String fragmentSource;
     private volatile Prefs.Snapshot settings;
 
@@ -63,6 +66,29 @@ final class WashRenderer implements Runnable {
     private int uOAlpha;
     private int uODens;
     private int uOTime;
+    private int uFadeOn;
+    private int uFA;
+    private int uFT;
+    private int uFN;
+    private int uFW;
+    private int uFShift;
+    private int uFTP;
+    private int uFSig;
+    private int uORot;
+    private int uOBlur;
+    private int uTex;
+    private int uCInvert;
+    private int uCWhite;
+    private int uCross;
+    private int uVigC;
+    private int uVigA;
+    private int uVigS;
+    private int texId;
+    private long tileVersion;
+    private final float[] fadeU = new float[FadeLine.UNIFORM_COUNT];
+    private Prefs.Snapshot fadeFor;
+    private float fadeAspect;
+    private boolean fadeValid;
     private boolean visible;
     private long lastNanos;
     private float phase;
@@ -71,6 +97,7 @@ final class WashRenderer implements Runnable {
     private final int[] tmp = new int[1];
 
     WashRenderer(Context appContext) {
+        this.appContext = appContext;
         fragmentSource = readRaw(appContext, R.raw.wash_frag);
         thread.start();
         handler = new Handler(thread.getLooper());
@@ -223,6 +250,39 @@ final class WashRenderer implements Runnable {
         GLES20.glUniform1f(uOAlpha, s.overlayAlpha);
         GLES20.glUniform1f(uODens, s.overlayDensity);
         GLES20.glUniform1f(uOTime, otime);
+        GLES20.glUniform1f(uORot, s.overlayRot);
+        GLES20.glUniform1f(uOBlur, s.overlayBlur);
+        GLES20.glUniform1f(uCInvert, s.customInvert);
+        GLES20.glUniform1f(uCWhite, s.customWhite);
+        GLES20.glUniform2f(uCross, s.crossX, s.crossY);
+        GLES20.glUniform3f(uVigC, s.vigR, s.vigG, s.vigB);
+        GLES20.glUniform1f(uVigA, s.vigAlpha);
+        GLES20.glUniform1f(uVigS, s.vigSize);
+        if (s.overlay > Prefs.OVERLAY_CUSTOM - 0.5f && tileVersion != s.customVersion) {
+            uploadTile(s.customVersion);
+        }
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId);
+        GLES20.glUniform1i(uTex, 0);
+
+        // The fade line's values depend on the screen's shape, so work them out again only when
+        // the settings or the shape change.
+        float aspect = w / (float) h;
+        if (fadeFor != s || fadeAspect != aspect) {
+            fadeValid = s.fade.uniforms(aspect, fadeU);
+            fadeFor = s;
+            fadeAspect = aspect;
+        }
+        GLES20.glUniform1f(uFadeOn, fadeValid ? 1f : 0f);
+        if (fadeValid) {
+            GLES20.glUniform2f(uFA, fadeU[0], fadeU[1]);
+            GLES20.glUniform2f(uFT, fadeU[2], fadeU[3]);
+            GLES20.glUniform2f(uFN, fadeU[4], fadeU[5]);
+            GLES20.glUniform1f(uFW, fadeU[6]);
+            GLES20.glUniform1f(uFShift, fadeU[7]);
+            GLES20.glUniform1f(uFTP, fadeU[8]);
+            GLES20.glUniform1f(uFSig, fadeU[9]);
+        }
 
         quad.position(0);
         GLES20.glEnableVertexAttribArray(aPos);
@@ -325,7 +385,48 @@ final class WashRenderer implements Runnable {
         uOAlpha = GLES20.glGetUniformLocation(p, "u_oalpha");
         uODens = GLES20.glGetUniformLocation(p, "u_odens");
         uOTime = GLES20.glGetUniformLocation(p, "u_otime");
+        uFadeOn = GLES20.glGetUniformLocation(p, "u_fadeOn");
+        uFA = GLES20.glGetUniformLocation(p, "u_fA");
+        uFT = GLES20.glGetUniformLocation(p, "u_fT");
+        uFN = GLES20.glGetUniformLocation(p, "u_fN");
+        uFW = GLES20.glGetUniformLocation(p, "u_fW");
+        uFShift = GLES20.glGetUniformLocation(p, "u_fShift");
+        uFTP = GLES20.glGetUniformLocation(p, "u_fTP");
+        uFSig = GLES20.glGetUniformLocation(p, "u_fSig");
+        uORot = GLES20.glGetUniformLocation(p, "u_orot");
+        uOBlur = GLES20.glGetUniformLocation(p, "u_oblur");
+        uTex = GLES20.glGetUniformLocation(p, "u_tex");
+        uCInvert = GLES20.glGetUniformLocation(p, "u_cinvert");
+        uCWhite = GLES20.glGetUniformLocation(p, "u_cwhite");
+        uCross = GLES20.glGetUniformLocation(p, "u_cross");
+        uVigC = GLES20.glGetUniformLocation(p, "u_vigC");
+        uVigA = GLES20.glGetUniformLocation(p, "u_vigA");
+        uVigS = GLES20.glGetUniformLocation(p, "u_vigS");
+        // The user's tile texture: starts empty (no pattern); the real one is loaded when needed.
+        GLES20.glGenTextures(1, tmp, 0);
+        texId = tmp[0];
+        tileVersion = Long.MIN_VALUE;
+        uploadTile(Long.MIN_VALUE + 1);
+        tileVersion = Long.MIN_VALUE;   // so the first frame that needs the picture loads it
         return true;
+    }
+
+    /** Puts the user's tile (or an empty one) into the texture. GL thread only. */
+    private void uploadTile(long version) {
+        Bitmap ink = version == Long.MIN_VALUE + 1 ? null : CustomTile.loadInk(appContext);
+        if (ink == null) {
+            ink = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);   // all transparent: no pattern
+        }
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId);
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, ink, 0);
+        GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT);
+        ink.recycle();
+        tileVersion = version;
     }
 
     private static int compile(int type, String source) {

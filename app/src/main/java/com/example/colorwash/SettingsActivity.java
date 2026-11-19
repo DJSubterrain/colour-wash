@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -22,6 +23,9 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.CheckBox;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -65,29 +69,92 @@ public class SettingsActivity extends Activity {
     private TextView opacityHeading;
     private TextView fpsHeading;
     private TextView fpsNote;
+    private static final String KEY_TAB = "settings_tab";
+    private final LinearLayout[] pages = new LinearLayout[6];
+    private final Button[] tabButtons = new Button[6];
+    private int selectedTab;
+    private FadeLineView fadeView;
+    private SeekBar fadeSoftBar;
+    private SeekBar fadePullBar;
+    private static final int REQ_IMAGE = 3;
+    private CrossView crossView;
+    private SeekBar rotBar;
+    private SeekBar blurBar;
+    private TextView rotHeading;
+    private TextView blurHeading;
+    private ImageView tilePreview;
+    private CheckBox invertBox;
+    private CheckBox whiteBox;
+    private VignetteView vigView;
+    private SeekBar vigAlphaBar;
+    private SeekBar vigSizeBar;
+    private TextView vigAlphaHeading;
+    private TextView vigSizeHeading;
+    private GradientDrawable vigSwatch;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = Prefs.get(this);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16), dp(16), dp(32));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(root, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        setContentView(scroll);
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dp(16), dp(12), dp(16), 0);
+        setContentView(outer);
 
-        // --- Set wallpaper
+        // --- Set wallpaper (stays above the tabs)
         Button apply = new Button(this);
         apply.setText(R.string.set_wallpaper);
         apply.setOnClickListener(v -> openWallpaperPreview());
-        root.addView(apply, matchWrap());
-        addNote(root, getString(R.string.set_wallpaper_hint));
+        outer.addView(apply, matchWrap());
+        TextView hint = addNote(outer, getString(R.string.set_wallpaper_hint));
+        hint.setPadding(0, dp(2), 0, dp(2));
+
+        // --- Tab strip
+        String[] tabNames = {
+                getString(R.string.tab_colours), getString(R.string.tab_pattern), getString(R.string.tab_overlay),
+                getString(R.string.tab_fade), getString(R.string.tab_vignette), getString(R.string.tab_more)};
+        LinearLayout strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < tabNames.length; i++) {
+            final int index = i;
+            Button b = new Button(this);
+            b.setText(tabNames[i]);
+            b.setAllCaps(false);
+            b.setOnClickListener(v -> selectTab(index));
+            strip.addView(b, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            tabButtons[i] = b;
+        }
+        HorizontalScrollView stripScroll = new HorizontalScrollView(this);
+        stripScroll.setHorizontalScrollBarEnabled(false);
+        stripScroll.addView(strip);
+        outer.addView(stripScroll, matchWrap());
+
+        // --- One page per tab, all inside one scrolling area; only the selected page is visible
+        ScrollView scroll = new ScrollView(this);
+        FrameLayout stack = new FrameLayout(this);
+        for (int i = 0; i < pages.length; i++) {
+            LinearLayout page = new LinearLayout(this);
+            page.setOrientation(LinearLayout.VERTICAL);
+            page.setPadding(0, 0, 0, dp(32));
+            stack.addView(page, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            pages[i] = page;
+        }
+        scroll.addView(stack, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        outer.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        final LinearLayout colourPage = pages[0];
+        final LinearLayout patternPage = pages[1];
+        final LinearLayout overlayPage = pages[2];
+        final LinearLayout fadePage = pages[3];
+        final LinearLayout vignettePage = pages[4];
+        final LinearLayout morePage = pages[5];
 
         // --- Colours: a live preview of the blend with a dot at each colour's position
-        addHeading(root, getString(R.string.colours_heading));
+        addHeading(colourPage, getString(R.string.colours_heading));
         FrameLayout corners = new FrameLayout(this);
         blend = new BlendView(this, 16);
         corners.addView(blend, new FrameLayout.LayoutParams(
@@ -115,12 +182,23 @@ public class SettingsActivity extends Activity {
             dots[i] = dot;
             dotBg[i] = bg;
         }
-        root.addView(corners, new LinearLayout.LayoutParams(
+        crossView = new CrossView(this, prefs, (x, y) -> blend.setCross(x, y));
+        corners.addView(crossView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        colourPage.addView(corners, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(240)));
-        addNote(root, getString(R.string.colours_hint));
+        addNote(colourPage, getString(R.string.colours_hint));
+        addNote(colourPage, getString(R.string.cross_hint));
+        Button centreBlend = new Button(this);
+        centreBlend.setText(R.string.cross_reset);
+        centreBlend.setOnClickListener(v -> {
+            prefs.edit().remove(Prefs.KEY_CROSS_X).remove(Prefs.KEY_CROSS_Y).apply();
+            refreshColours();
+        });
+        colourPage.addView(centreBlend, matchWrap());
 
         // --- How many colours
-        countHeading = addHeading(root, "");
+        countHeading = addHeading(colourPage, "");
         countBar = new SeekBar(this);
         countBar.setMax(Prefs.MAX_COLOURS - Prefs.MIN_COLOURS);
         countBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
@@ -133,7 +211,7 @@ public class SettingsActivity extends Activity {
                 }
             }
         });
-        root.addView(countBar, matchWrap());
+        colourPage.addView(countBar, matchWrap());
 
         // --- Presets and random
         LinearLayout presetRow = new LinearLayout(this);
@@ -162,7 +240,7 @@ public class SettingsActivity extends Activity {
         random.setOnClickListener(v -> randomiseColours());
         presetRow.addView(random, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(presetRow, matchWrap());
+        colourPage.addView(presetRow, matchWrap());
 
         // --- Saved palettes
         LinearLayout paletteRow = new LinearLayout(this);
@@ -175,23 +253,50 @@ public class SettingsActivity extends Activity {
         myPalettes.setText(R.string.my_palettes);
         myPalettes.setOnClickListener(v -> showPalettesDialog());
         paletteRow.addView(myPalettes, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(paletteRow, matchWrap());
+        colourPage.addView(paletteRow, matchWrap());
 
         // --- Pattern and direction
-        addHeading(root, getString(R.string.direction_heading));
-        directionSpinner = addIndexSpinner(root, Prefs.DIRECTION_LABELS, Prefs.KEY_DIRECTION, Prefs.DEF_DIRECTION);
+        addHeading(patternPage, getString(R.string.direction_heading));
+        directionSpinner = addIndexSpinner(patternPage, Prefs.DIRECTION_LABELS, Prefs.KEY_DIRECTION, Prefs.DEF_DIRECTION);
 
-        addHeading(root, getString(R.string.speed_heading));
-        speedBar = addSlider(root, Prefs.KEY_SPEED);
-        addHeading(root, getString(R.string.bands_heading));
-        bandsBar = addSlider(root, Prefs.KEY_BANDS);
-        addHeading(root, getString(R.string.wave_heading));
-        waveBar = addSlider(root, Prefs.KEY_WAVE);
+        addHeading(patternPage, getString(R.string.speed_heading));
+        speedBar = addSlider(patternPage, Prefs.KEY_SPEED);
+        addHeading(patternPage, getString(R.string.bands_heading));
+        bandsBar = addSlider(patternPage, Prefs.KEY_BANDS);
+        addHeading(patternPage, getString(R.string.wave_heading));
+        waveBar = addSlider(patternPage, Prefs.KEY_WAVE);
 
         // --- Overlay layer
-        addHeading(root, getString(R.string.overlay_heading));
-        overlaySpinner = addIndexSpinner(root, Prefs.OVERLAY_LABELS, Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY);
-        opacityHeading = addHeading(root, "");
+        addHeading(overlayPage, getString(R.string.overlay_heading));
+        overlaySpinner = addIndexSpinner(overlayPage, Prefs.OVERLAY_LABELS, Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY);
+
+        // --- My own image (used when the overlay is "My own image")
+        addHeading(overlayPage, getString(R.string.custom_heading));
+        addNote(overlayPage, getString(R.string.custom_note));
+        LinearLayout customRow = new LinearLayout(this);
+        customRow.setOrientation(LinearLayout.HORIZONTAL);
+        customRow.setGravity(Gravity.CENTER_VERTICAL);
+        tilePreview = new ImageView(this);
+        tilePreview.setBackgroundColor(0xFFFFFFFF);
+        tilePreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(88), dp(88));
+        tileLp.setMargins(0, 0, dp(12), 0);
+        customRow.addView(tilePreview, tileLp);
+        Button pick = new Button(this);
+        pick.setText(R.string.custom_choose);
+        pick.setOnClickListener(v -> startImagePick());
+        customRow.addView(pick, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button removeTile = new Button(this);
+        removeTile.setText(R.string.custom_remove);
+        removeTile.setOnClickListener(v -> {
+            CustomTile.remove(this, prefs);
+            refreshTilePreview();
+        });
+        customRow.addView(removeTile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        overlayPage.addView(customRow, matchWrap());
+        invertBox = addCheck(overlayPage, R.string.custom_invert, Prefs.KEY_CUSTOM_INVERT);
+        whiteBox = addCheck(overlayPage, R.string.custom_white, Prefs.KEY_CUSTOM_WHITE);
+        opacityHeading = addHeading(overlayPage, "");
         opacityBar = new SeekBar(this);
         opacityBar.setMax(100);
         opacityBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
@@ -203,12 +308,39 @@ public class SettingsActivity extends Activity {
                 }
             }
         });
-        root.addView(opacityBar, matchWrap());
-        addHeading(root, getString(R.string.overlay_zoom));
-        zoomBar = addSlider(root, Prefs.KEY_OZOOM);
+        overlayPage.addView(opacityBar, matchWrap());
+        addHeading(overlayPage, getString(R.string.overlay_zoom));
+        zoomBar = addSlider(overlayPage, Prefs.KEY_OZOOM);
+        rotHeading = addHeading(overlayPage, "");
+        rotBar = new SeekBar(this);
+        rotBar.setMax(359);
+        rotBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                rotHeading.setText(getString(R.string.overlay_rotation, progress));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_OROT, progress).apply();
+                }
+            }
+        });
+        overlayPage.addView(rotBar, matchWrap());
+        blurHeading = addHeading(overlayPage, "");
+        blurBar = new SeekBar(this);
+        blurBar.setMax(100);
+        blurBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                blurHeading.setText(getString(R.string.overlay_blur, progress));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_OBLUR, progress).apply();
+                }
+            }
+        });
+        overlayPage.addView(blurBar, matchWrap());
+        addNote(overlayPage, getString(R.string.overlay_blur_note));
 
         // --- Frame rate, with a live battery note
-        fpsHeading = addHeading(root, "");
+        fpsHeading = addHeading(morePage, "");
         fpsBar = new SeekBar(this);
         fpsBar.setMax(Prefs.MAX_FPS - Prefs.MIN_FPS);
         fpsBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
@@ -221,13 +353,13 @@ public class SettingsActivity extends Activity {
                 }
             }
         });
-        root.addView(fpsBar, matchWrap());
-        fpsNote = addNote(root, "");
-        addNote(root, getString(R.string.fps_footer));
+        morePage.addView(fpsBar, matchWrap());
+        fpsNote = addNote(morePage, "");
+        addNote(morePage, getString(R.string.fps_footer));
 
         // --- Backup
-        addHeading(root, getString(R.string.backup_heading));
-        addNote(root, getString(R.string.backup_note));
+        addHeading(morePage, getString(R.string.backup_heading));
+        addNote(morePage, getString(R.string.backup_note));
         LinearLayout backupRow = new LinearLayout(this);
         backupRow.setOrientation(LinearLayout.HORIZONTAL);
         Button export = new Button(this);
@@ -238,7 +370,7 @@ public class SettingsActivity extends Activity {
         imp.setText(R.string.import_settings);
         imp.setOnClickListener(v -> startImport());
         backupRow.addView(imp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(backupRow, matchWrap());
+        morePage.addView(backupRow, matchWrap());
 
         // --- Reset
         Button reset = new Button(this);
@@ -249,9 +381,122 @@ public class SettingsActivity extends Activity {
         });
         LinearLayout.LayoutParams resetLp = matchWrap();
         resetLp.setMargins(0, dp(20), 0, 0);
-        root.addView(reset, resetLp);
+        morePage.addView(reset, resetLp);
 
+        // --- Fade line page
+        addNote(fadePage, getString(R.string.fade_intro));
+        fadeView = new FadeLineView(this, prefs, screenAspect());
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        boxLp.gravity = Gravity.CENTER_HORIZONTAL;
+        boxLp.setMargins(0, dp(8), 0, dp(8));
+        fadePage.addView(fadeView, boxLp);
+        addNote(fadePage, getString(R.string.fade_box_help));
+
+        addHeading(fadePage, getString(R.string.fade_soft_heading));
+        fadeSoftBar = addFadeSlider(fadePage, Prefs.KEY_FADE_SOFT);
+        addHeading(fadePage, getString(R.string.fade_pull_heading));
+        fadePullBar = addFadeSlider(fadePage, Prefs.KEY_FADE_PULL);
+
+        LinearLayout fadeRow = new LinearLayout(this);
+        fadeRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button swap = new Button(this);
+        swap.setText(R.string.fade_swap);
+        swap.setOnClickListener(v -> {
+            prefs.edit().putInt(Prefs.KEY_FADE_FLIP, prefs.getInt(Prefs.KEY_FADE_FLIP, 0) == 1 ? 0 : 1).apply();
+            fadeView.invalidate();
+        });
+        fadeRow.addView(swap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button clear = new Button(this);
+        clear.setText(R.string.fade_clear);
+        clear.setOnClickListener(v -> {
+            prefs.edit().putInt(Prefs.KEY_FADE_ON, 0).apply();
+            fadeView.reload();
+        });
+        fadeRow.addView(clear, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        fadePage.addView(fadeRow, matchWrap());
+
+        // --- Vignette page
+        addNote(vignettePage, getString(R.string.vig_intro));
+        vigView = new VignetteView(this, prefs, screenAspect());
+        LinearLayout.LayoutParams vigLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vigLp.gravity = Gravity.CENTER_HORIZONTAL;
+        vigLp.setMargins(0, dp(8), 0, dp(8));
+        vignettePage.addView(vigView, vigLp);
+
+        LinearLayout colourRow = new LinearLayout(this);
+        colourRow.setOrientation(LinearLayout.HORIZONTAL);
+        colourRow.setGravity(Gravity.CENTER_VERTICAL);
+        View swatch = new View(this);
+        vigSwatch = new GradientDrawable();
+        vigSwatch.setShape(GradientDrawable.OVAL);
+        vigSwatch.setStroke(dp(2), 0xFF888888);
+        swatch.setBackground(vigSwatch);
+        colourRow.addView(swatch, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        Button vigColour = new Button(this);
+        vigColour.setText(R.string.vig_colour);
+        vigColour.setOnClickListener(v -> chooseVignetteColour());
+        colourRow.addView(vigColour, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        vignettePage.addView(colourRow, matchWrap());
+
+        vigAlphaHeading = addHeading(vignettePage, "");
+        vigAlphaBar = new SeekBar(this);
+        vigAlphaBar.setMax(100);
+        vigAlphaBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                vigAlphaHeading.setText(getString(R.string.vig_opacity, progress));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_VIG_ALPHA, progress).apply();
+                    vigView.invalidate();
+                }
+            }
+        });
+        vignettePage.addView(vigAlphaBar, matchWrap());
+        vigSizeHeading = addHeading(vignettePage, "");
+        vigSizeBar = new SeekBar(this);
+        vigSizeBar.setMax(100);
+        vigSizeBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                vigSizeHeading.setText(getString(R.string.vig_size, progress));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_VIG_SIZE, progress).apply();
+                    vigView.invalidate();
+                }
+            }
+        });
+        vignettePage.addView(vigSizeBar, matchWrap());
+
+        selectedTab = Prefs.clamp(prefs.getInt(KEY_TAB, 0), 0, pages.length - 1);
+        if (savedInstanceState != null) {
+            selectedTab = Prefs.clamp(savedInstanceState.getInt(KEY_TAB, selectedTab), 0, pages.length - 1);
+        }
+        selectTab(selectedTab);
         refreshUi();
+    }
+
+    private void selectTab(int index) {
+        selectedTab = index;
+        for (int i = 0; i < pages.length; i++) {
+            pages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+            tabButtons[i].setEnabled(i != index);
+        }
+        prefs.edit().putInt(KEY_TAB, index).apply();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt(KEY_TAB, selectedTab);
+    }
+
+    private float screenAspect() {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int w = Math.min(m.widthPixels, m.heightPixels);
+        int h = Math.max(m.widthPixels, m.heightPixels);
+        return w / (float) h;
     }
 
     // ---- Keeping the widgets in step with the stored settings ---------------------------------
@@ -271,6 +516,63 @@ public class SettingsActivity extends Activity {
         fpsBar.setProgress(fps - Prefs.MIN_FPS);
         updateFpsText(fps);
         updateOpacityText();
+        fadeSoftBar.setProgress(prefs.getInt(Prefs.KEY_FADE_SOFT, Prefs.DEF_FADE_SOFT));
+        fadePullBar.setProgress(prefs.getInt(Prefs.KEY_FADE_PULL, Prefs.DEF_FADE_PULL));
+        fadeView.reload();
+        rotBar.setProgress(prefs.getInt(Prefs.KEY_OROT, Prefs.DEF_OROT));
+        blurBar.setProgress(prefs.getInt(Prefs.KEY_OBLUR, Prefs.DEF_OBLUR));
+        rotHeading.setText(getString(R.string.overlay_rotation, rotBar.getProgress()));
+        blurHeading.setText(getString(R.string.overlay_blur, blurBar.getProgress()));
+        invertBox.setChecked(prefs.getInt(Prefs.KEY_CUSTOM_INVERT, 0) == 1);
+        whiteBox.setChecked(prefs.getInt(Prefs.KEY_CUSTOM_WHITE, 0) == 1);
+        refreshTilePreview();
+        vigAlphaBar.setProgress(prefs.getInt(Prefs.KEY_VIG_ALPHA, Prefs.DEF_VIG_ALPHA));
+        vigSizeBar.setProgress(prefs.getInt(Prefs.KEY_VIG_SIZE, Prefs.DEF_VIG_SIZE));
+        vigAlphaHeading.setText(getString(R.string.vig_opacity, vigAlphaBar.getProgress()));
+        vigSizeHeading.setText(getString(R.string.vig_size, vigSizeBar.getProgress()));
+        vigSwatch.setColor(prefs.getInt(Prefs.KEY_VIG_COLOUR, Prefs.DEF_VIG_COLOUR) | 0xFF000000);
+        vigView.reload();
+    }
+
+    private void refreshTilePreview() {
+        Bitmap b = CustomTile.loadGrey(this);
+        if (b == null) {
+            tilePreview.setImageDrawable(null);
+        } else {
+            tilePreview.setImageBitmap(b);
+        }
+    }
+
+    private void chooseVignetteColour() {
+        int current = prefs.getInt(Prefs.KEY_VIG_COLOUR, Prefs.DEF_VIG_COLOUR);
+        ColourPickerDialog.show(this, getString(R.string.vig_colour), current, colour -> {
+            prefs.edit().putInt(Prefs.KEY_VIG_COLOUR, colour | 0xFF000000).apply();
+            vigSwatch.setColor(colour | 0xFF000000);
+            vigView.reload();
+        });
+    }
+
+    private void startImagePick() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        try {
+            startActivityForResult(intent, REQ_IMAGE);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, getString(R.string.custom_failed, "no file picker found"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private CheckBox addCheck(LinearLayout page, int label, final String key) {
+        CheckBox box = new CheckBox(this);
+        box.setText(label);
+        box.setOnCheckedChangeListener((b, checked) -> {
+            if (b.isPressed()) {
+                prefs.edit().putInt(key, checked ? 1 : 0).apply();
+            }
+        });
+        page.addView(box, matchWrap());
+        return box;
     }
 
     private void refreshColours() {
@@ -281,8 +583,18 @@ public class SettingsActivity extends Activity {
             dots[i].setVisibility(Prefs.isActive(i, count) ? View.VISIBLE : View.GONE);
         }
         blend.setColours(Prefs.expand(raw, count));
+        blend.setCross(Prefs.readCrossX(prefs), Prefs.readCrossY(prefs));
+        if (crossView != null) {
+            crossView.reload();
+        }
+        if (vigView != null) {
+            vigView.reload();
+        }
         countBar.setProgress(count - Prefs.MIN_COLOURS);
         countHeading.setText(getString(R.string.count_heading, count));
+        if (fadeView != null) {
+            fadeView.reload();
+        }
     }
 
     private void updateOpacityText() {
@@ -536,6 +848,19 @@ public class SettingsActivity extends Activity {
             return;
         }
         Uri uri = data.getData();
+        if (requestCode == REQ_IMAGE) {
+            try {
+                CustomTile.importPicture(this, uri, prefs);
+                refreshTilePreview();
+                if (prefs.getInt(Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY) != Prefs.OVERLAY_CUSTOM) {
+                    prefs.edit().putInt(Prefs.KEY_OVERLAY, Prefs.OVERLAY_CUSTOM).apply();
+                    overlaySpinner.setSelection(Prefs.OVERLAY_CUSTOM);
+                }
+            } catch (IOException | RuntimeException e) {
+                Toast.makeText(this, getString(R.string.custom_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (requestCode == REQ_EXPORT) {
             writeExport(uri);
         } else if (requestCode == REQ_IMPORT) {
@@ -548,7 +873,7 @@ public class SettingsActivity extends Activity {
             if (out == null) {
                 throw new IOException("could not open the file");
             }
-            out.write(SettingsIO.export(prefs).getBytes(StandardCharsets.UTF_8));
+            out.write(SettingsIO.export(this, prefs).getBytes(StandardCharsets.UTF_8));
             Toast.makeText(this, R.string.export_done, Toast.LENGTH_SHORT).show();
         } catch (IOException | JSONException e) {
             Toast.makeText(this, getString(R.string.export_failed, e.getMessage()), Toast.LENGTH_LONG).show();
@@ -583,7 +908,7 @@ public class SettingsActivity extends Activity {
                 .setMessage(R.string.import_message)
                 .setPositiveButton(R.string.import_button, (d, w) -> {
                     try {
-                        SettingsIO.apply(prefs, text);
+                        SettingsIO.apply(this, prefs, text);
                         refreshUi();
                         Toast.makeText(this, R.string.import_done, Toast.LENGTH_SHORT).show();
                     } catch (JSONException e) {
@@ -640,6 +965,22 @@ public class SettingsActivity extends Activity {
             }
         });
         root.addView(bar, matchWrap());
+        return bar;
+    }
+
+    private SeekBar addFadeSlider(LinearLayout page, final String key) {
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(100);
+        bar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    prefs.edit().putInt(key, progress).apply();
+                    fadeView.invalidate();
+                }
+            }
+        });
+        page.addView(bar, matchWrap());
         return bar;
     }
 

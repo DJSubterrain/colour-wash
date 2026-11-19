@@ -63,4 +63,37 @@
     <string name="hex_hint">#RRGGBB</string>
     <string name="saturation">Saturation</string>
     <string name="brightness">Brightness</string>
+    <string name="tab_colours">Colours</string>
+    <string name="tab_pattern">Pattern</string>
+    <string name="tab_overlay">Overlay</string>
+    <string name="tab_fade">Fade</string>
+    <string name="tab_vignette">Vignette</string>
+    <string name="tab_more">More</string>
+
+    <string name="fade_intro">Make the overlay fade away across a line, leaving just the colours on the other side. The box below is shaped like your screen. The light haze shows where the overlay will appear, so choose an overlay on the Overlay tab first.</string>
+    <string name="fade_box_hint">Drag to draw a line</string>
+    <string name="fade_box_help">Drag across the box to draw the line. Drag its white end dots to adjust it. Drag the amber dot to pull the line toward it.</string>
+    <string name="fade_soft_heading">Fade softness (far left is a sharp edge)</string>
+    <string name="fade_pull_heading">Gravity (how strongly the line bends toward the amber dot)</string>
+    <string name="fade_swap">Swap sides</string>
+    <string name="fade_clear">Clear line</string>
+
+    <string name="cross_hint">The crosshair marks where the middle of the blend sits. Drag its centre to favour some colours over others; all of them stay in use.</string>
+    <string name="cross_reset">Centre the blend</string>
+
+    <string name="custom_heading">My own image</string>
+    <string name="custom_note">Pick a picture to repeat as the pattern (choose “My own image” above). It is cut to a square. Dark parts become the pattern and light parts are see-through; a picture with a transparent background uses its shape instead. A logo drawn in black on white works best.</string>
+    <string name="custom_choose">Choose image…</string>
+    <string name="custom_remove">Remove image</string>
+    <string name="custom_invert">Swap dark and light in my image</string>
+    <string name="custom_white">Draw my image in white instead of black</string>
+    <string name="custom_failed">Could not use that picture: %1$s</string>
+    <string name="overlay_rotation">Overlay rotation: %1$d°</string>
+    <string name="overlay_blur">Overlay blur: %1$d%%</string>
+    <string name="overlay_blur_note">Softens the edges of the pattern for a bokeh look. Far left is sharp.</string>
+
+    <string name="vig_intro">Darkens or tints the edges of the screen. Raise the opacity to turn it on.</string>
+    <string name="vig_colour">Edge colour…</string>
+    <string name="vig_opacity">Vignette opacity: %1$d%% (far left is off)</string>
+    <string name="vig_size">Fade distance: %1$d%% (how far in from the edges it reaches)</string>
 </resources>

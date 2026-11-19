@@ -152,6 +152,39 @@ final class Prefs {
     static final String KEY_OALPHA = "overlay_alpha";
     static final String KEY_OZOOM = "overlay_zoom";
     static final String KEY_PALETTES = "palettes";
+    static final String KEY_FADE_ON = "fade_on";
+    static final String KEY_FADE_AX = "fade_ax";
+    static final String KEY_FADE_AY = "fade_ay";
+    static final String KEY_FADE_BX = "fade_bx";
+    static final String KEY_FADE_BY = "fade_by";
+    static final String KEY_FADE_PX = "fade_px";
+    static final String KEY_FADE_PY = "fade_py";
+    static final String KEY_FADE_SOFT = "fade_soft";
+    static final String KEY_FADE_PULL = "fade_pull";
+    static final String KEY_FADE_FLIP = "fade_flip";
+
+    static final String KEY_OROT = "overlay_rot";          // degrees 0..359
+    static final String KEY_OBLUR = "overlay_blur";        // 0..100
+    static final String KEY_CUSTOM_VER = "custom_ver";     // changes whenever the user's tile image changes
+    static final String KEY_CUSTOM_INVERT = "custom_invert";
+    static final String KEY_CUSTOM_WHITE = "custom_white";
+    static final String KEY_CROSS_X = "cross_x";
+    static final String KEY_CROSS_Y = "cross_y";
+    static final String KEY_VIG_COLOUR = "vig_colour";
+    static final String KEY_VIG_ALPHA = "vig_alpha";       // 0..100, 0 = off
+    static final String KEY_VIG_SIZE = "vig_size";         // 0..100
+
+    static final int DEF_OROT = 0;
+    static final int DEF_OBLUR = 0;
+    static final int DEF_VIG_COLOUR = 0xFF000000;
+    static final int DEF_VIG_ALPHA = 0;
+    static final int DEF_VIG_SIZE = 50;
+    static final float MIN_CROSS = 0.1f, MAX_CROSS = 0.9f;
+
+    static final int DEF_FADE_SOFT = 50;   // 0..100
+    static final int DEF_FADE_PULL = 60;   // 0..100
+    // Where a newly switched-on fade line starts: across the middle of the screen.
+    static final float DEF_FADE_AX = 0.15f, DEF_FADE_AY = 0.5f, DEF_FADE_BX = 0.85f, DEF_FADE_BY = 0.5f;
 
     static final int DEF_DIRECTION = 0;
     static final int DEF_SPEED = 20;   // 0..100
@@ -201,7 +234,9 @@ final class Prefs {
             "Bubbles",
             "Honeycomb",
             "Harlequin diamonds",
+            "My own image",
     };
+    static final int OVERLAY_CUSTOM = 11;
 
     static SharedPreferences get(Context context) {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
@@ -299,6 +334,50 @@ final class Prefs {
         return true;
     }
 
+    // ---- The fade line --------------------------------------------------------------------
+
+    static float clamp01(float v) {
+        return Math.max(0f, Math.min(1f, v));
+    }
+
+    static FadeLine loadFade(SharedPreferences sp) {
+        float ax = clamp01(sp.getFloat(KEY_FADE_AX, DEF_FADE_AX));
+        float ay = clamp01(sp.getFloat(KEY_FADE_AY, DEF_FADE_AY));
+        float bx = clamp01(sp.getFloat(KEY_FADE_BX, DEF_FADE_BX));
+        float by = clamp01(sp.getFloat(KEY_FADE_BY, DEF_FADE_BY));
+        float px = clamp01(sp.getFloat(KEY_FADE_PX, (ax + bx) / 2f));
+        float py = clamp01(sp.getFloat(KEY_FADE_PY, (ay + by) / 2f));
+        return new FadeLine(
+                sp.getInt(KEY_FADE_ON, 0) == 1,
+                ax, ay, bx, by, px, py,
+                clamp(sp.getInt(KEY_FADE_SOFT, DEF_FADE_SOFT), 0, 100) / 100f,
+                clamp(sp.getInt(KEY_FADE_PULL, DEF_FADE_PULL), 0, 100) / 100f,
+                sp.getInt(KEY_FADE_FLIP, 0) == 1);
+    }
+
+    static float readCrossX(SharedPreferences sp) {
+        return Math.max(MIN_CROSS, Math.min(MAX_CROSS, sp.getFloat(KEY_CROSS_X, 0.5f)));
+    }
+
+    static float readCrossY(SharedPreferences sp) {
+        return Math.max(MIN_CROSS, Math.min(MAX_CROSS, sp.getFloat(KEY_CROSS_Y, 0.5f)));
+    }
+
+    /** Fraction (0..1) of the vignette at (x, y), both 0..1 across the screen. Same maths as the shader. */
+    static float vignetteWeight(float x, float y, float size) {
+        float qx = Math.abs(x - 0.5f) * 2f;
+        float qy = Math.abs(y - 0.5f) * 2f;
+        float r = (float) Math.pow(qx * qx * qx + qy * qy * qy, 1.0 / 3.0);
+        float lo = 1f - size;
+        float t = Math.max(0f, Math.min(1f, (r - lo) / Math.max(1e-4f, 1f - lo)));
+        return t * t * (3f - 2f * t);
+    }
+
+    /** Slider 0..100 to the shader's fade distance (never exactly 0, which would draw nothing). */
+    static float vignetteSize(int slider) {
+        return 0.05f + 0.95f * clamp(slider, 0, 100) / 100f;
+    }
+
     // ---- What the renderer reads ----------------------------------------------------------
 
     /** The settings converted into what the shader and frame pacing want. */
@@ -315,6 +394,17 @@ final class Prefs {
         float overlay;         // index into OVERLAY_LABELS
         float overlayAlpha;    // 0..1
         float overlayDensity;  // cells per screen height
+        FadeLine fade;         // where the overlay fades out
+        float overlayRot;      // radians
+        float overlayBlur;     // 0..1
+        long customVersion;
+        float customInvert;    // 0 or 1
+        float customWhite;     // 0 or 1
+        float crossX = 0.5f;
+        float crossY = 0.5f;
+        float vigR, vigG, vigB;
+        float vigAlpha;        // 0..1
+        float vigSize;         // 0..1
     }
 
     static Snapshot load(SharedPreferences sp) {
@@ -363,6 +453,20 @@ final class Prefs {
         int zoom = clamp(sp.getInt(KEY_OZOOM, DEF_OZOOM), 0, 100);
         // Zoom 0 = 36 pieces down the screen, zoom 100 = about 3.
         s.overlayDensity = (float) (36.0 * Math.pow(0.08, zoom / 100.0));
+        s.fade = loadFade(sp);
+        s.overlayRot = (float) Math.toRadians(clamp(sp.getInt(KEY_OROT, DEF_OROT), 0, 360));
+        s.overlayBlur = clamp(sp.getInt(KEY_OBLUR, DEF_OBLUR), 0, 100) / 100f;
+        s.customVersion = sp.getLong(KEY_CUSTOM_VER, 0L);
+        s.customInvert = sp.getInt(KEY_CUSTOM_INVERT, 0) == 1 ? 1f : 0f;
+        s.customWhite = sp.getInt(KEY_CUSTOM_WHITE, 0) == 1 ? 1f : 0f;
+        s.crossX = readCrossX(sp);
+        s.crossY = readCrossY(sp);
+        int vc = sp.getInt(KEY_VIG_COLOUR, DEF_VIG_COLOUR);
+        s.vigR = Color.red(vc) / 255f;
+        s.vigG = Color.green(vc) / 255f;
+        s.vigB = Color.blue(vc) / 255f;
+        s.vigAlpha = clamp(sp.getInt(KEY_VIG_ALPHA, DEF_VIG_ALPHA), 0, 100) / 100f;
+        s.vigSize = vignetteSize(sp.getInt(KEY_VIG_SIZE, DEF_VIG_SIZE));
         return s;
     }
 }

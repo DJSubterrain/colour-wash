@@ -1,5 +1,6 @@
 package com.example.colorwash;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 
@@ -15,9 +16,9 @@ final class SettingsIO {
     private SettingsIO() {}
 
     static final String APP_ID = "ColourWash";
-    static final int VERSION = 2;
+    static final int VERSION = 3;
 
-    static String export(SharedPreferences sp) throws JSONException {
+    static String export(Context context, SharedPreferences sp) throws JSONException {
         JSONObject o = new JSONObject();
         o.put("app", APP_ID);
         o.put("version", VERSION);
@@ -33,6 +34,35 @@ final class SettingsIO {
                 Prefs.clamp(sp.getInt(Prefs.KEY_OVERLAY, Prefs.DEF_OVERLAY), 0, Prefs.OVERLAY_LABELS.length - 1)]);
         o.put("overlayOpacity", sp.getInt(Prefs.KEY_OALPHA, Prefs.DEF_OALPHA));
         o.put("overlayZoom", sp.getInt(Prefs.KEY_OZOOM, Prefs.DEF_OZOOM));
+        o.put("overlayRotation", sp.getInt(Prefs.KEY_OROT, Prefs.DEF_OROT));
+        o.put("overlayBlur", sp.getInt(Prefs.KEY_OBLUR, Prefs.DEF_OBLUR));
+        o.put("customImageSwapDarkLight", sp.getInt(Prefs.KEY_CUSTOM_INVERT, 0) == 1);
+        o.put("customImageWhite", sp.getInt(Prefs.KEY_CUSTOM_WHITE, 0) == 1);
+        String tile = CustomTile.toBase64(context);
+        if (tile != null) {
+            o.put("customImagePng", tile);
+        }
+        o.put("blendCentreX", round(Prefs.readCrossX(sp)));
+        o.put("blendCentreY", round(Prefs.readCrossY(sp)));
+        JSONObject vig = new JSONObject();
+        vig.put("colour", String.format(Locale.US, "#%06X", sp.getInt(Prefs.KEY_VIG_COLOUR, Prefs.DEF_VIG_COLOUR) & 0xFFFFFF));
+        vig.put("opacity", sp.getInt(Prefs.KEY_VIG_ALPHA, Prefs.DEF_VIG_ALPHA));
+        vig.put("fadeDistance", sp.getInt(Prefs.KEY_VIG_SIZE, Prefs.DEF_VIG_SIZE));
+        o.put("vignette", vig);
+
+        FadeLine f = Prefs.loadFade(sp);
+        JSONObject fade = new JSONObject();
+        fade.put("on", f.on);
+        fade.put("lineStartX", round(f.ax));
+        fade.put("lineStartY", round(f.ay));
+        fade.put("lineEndX", round(f.bx));
+        fade.put("lineEndY", round(f.by));
+        fade.put("pullPointX", round(f.px));
+        fade.put("pullPointY", round(f.py));
+        fade.put("softness", sp.getInt(Prefs.KEY_FADE_SOFT, Prefs.DEF_FADE_SOFT));
+        fade.put("gravity", sp.getInt(Prefs.KEY_FADE_PULL, Prefs.DEF_FADE_PULL));
+        fade.put("swapSides", f.flip);
+        o.put("fade", fade);
 
         JSONArray palettes = new JSONArray();
         for (Prefs.Palette p : Prefs.loadPalettes(sp)) {
@@ -66,7 +96,7 @@ final class SettingsIO {
      * existing ones (a palette with the same name is replaced). Returns the number of palettes read.
      * Nothing is changed if the file is not valid.
      */
-    static int apply(SharedPreferences sp, String json) throws JSONException {
+    static int apply(Context context, SharedPreferences sp, String json) throws JSONException {
         JSONObject o = validate(json);
 
         SharedPreferences.Editor e = sp.edit();
@@ -82,6 +112,52 @@ final class SettingsIO {
         putInt(e, o, "overlay", Prefs.KEY_OVERLAY, 0, Prefs.OVERLAY_LABELS.length - 1);
         putInt(e, o, "overlayOpacity", Prefs.KEY_OALPHA, 0, 100);
         putInt(e, o, "overlayZoom", Prefs.KEY_OZOOM, 0, 100);
+
+        putInt(e, o, "overlayRotation", Prefs.KEY_OROT, 0, 360);
+        putInt(e, o, "overlayBlur", Prefs.KEY_OBLUR, 0, 100);
+        if (o.has("customImageSwapDarkLight")) {
+            e.putInt(Prefs.KEY_CUSTOM_INVERT, o.optBoolean("customImageSwapDarkLight") ? 1 : 0);
+        }
+        if (o.has("customImageWhite")) {
+            e.putInt(Prefs.KEY_CUSTOM_WHITE, o.optBoolean("customImageWhite") ? 1 : 0);
+        }
+        String tile = o.optString("customImagePng", "");
+        if (!tile.isEmpty()) {
+            CustomTile.fromBase64(context, e, tile);
+        }
+        if (o.has("blendCentreX")) {
+            e.putFloat(Prefs.KEY_CROSS_X, Math.max(Prefs.MIN_CROSS, Math.min(Prefs.MAX_CROSS, (float) o.optDouble("blendCentreX", 0.5))));
+        }
+        if (o.has("blendCentreY")) {
+            e.putFloat(Prefs.KEY_CROSS_Y, Math.max(Prefs.MIN_CROSS, Math.min(Prefs.MAX_CROSS, (float) o.optDouble("blendCentreY", 0.5))));
+        }
+        JSONObject vig = o.optJSONObject("vignette");
+        if (vig != null) {
+            String vc = vig.optString("colour", "");
+            if (!vc.isEmpty()) {
+                try {
+                    e.putInt(Prefs.KEY_VIG_COLOUR, Color.parseColor(vc) | 0xFF000000);
+                } catch (IllegalArgumentException ignored) {
+                    // keep the current colour
+                }
+            }
+            putInt(e, vig, "opacity", Prefs.KEY_VIG_ALPHA, 0, 100);
+            putInt(e, vig, "fadeDistance", Prefs.KEY_VIG_SIZE, 0, 100);
+        }
+
+        JSONObject fade = o.optJSONObject("fade");
+        if (fade != null) {
+            e.putInt(Prefs.KEY_FADE_ON, fade.optBoolean("on", false) ? 1 : 0);
+            putFloat01(e, fade, "lineStartX", Prefs.KEY_FADE_AX);
+            putFloat01(e, fade, "lineStartY", Prefs.KEY_FADE_AY);
+            putFloat01(e, fade, "lineEndX", Prefs.KEY_FADE_BX);
+            putFloat01(e, fade, "lineEndY", Prefs.KEY_FADE_BY);
+            putFloat01(e, fade, "pullPointX", Prefs.KEY_FADE_PX);
+            putFloat01(e, fade, "pullPointY", Prefs.KEY_FADE_PY);
+            putInt(e, fade, "softness", Prefs.KEY_FADE_SOFT, 0, 100);
+            putInt(e, fade, "gravity", Prefs.KEY_FADE_PULL, 0, 100);
+            e.putInt(Prefs.KEY_FADE_FLIP, fade.optBoolean("swapSides", false) ? 1 : 0);
+        }
 
         int read = 0;
         JSONArray arr = o.optJSONArray("palettes");
@@ -119,6 +195,16 @@ final class SettingsIO {
         if (o.has(jsonKey)) {
             e.putInt(prefKey, Prefs.clamp(o.optInt(jsonKey), lo, hi));
         }
+    }
+
+    private static void putFloat01(SharedPreferences.Editor e, JSONObject o, String jsonKey, String prefKey) {
+        if (o.has(jsonKey)) {
+            e.putFloat(prefKey, Prefs.clamp01((float) o.optDouble(jsonKey, 0.5)));
+        }
+    }
+
+    private static double round(float v) {
+        return Math.round(v * 10000.0) / 10000.0;
     }
 
     private static JSONArray hexArray(int[] colours) {

@@ -30,10 +30,34 @@ uniform float u_phase;
 uniform float u_warp;
 uniform float u_wtime;
 uniform float u_overlay;   // 0 none, 1 frosted, 2 water, 3 trees, 4 pumpkins, 5 snowflakes,
-                           // 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin
+                           // 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin, 11 the user's own image
 uniform float u_oalpha;    // overlay opacity 0..1
 uniform float u_odens;     // overlay cells per screen height (bigger = finer)
 uniform float u_otime;     // overlay animation time, loops every 2*pi
+uniform float u_orot;      // overlay rotation, radians
+uniform float u_oblur;     // overlay blur / bokeh 0..1
+uniform sampler2D u_tex;   // the user's own tile: the alpha channel is "ink" (1 = pattern)
+uniform float u_cinvert;   // 1 = swap ink and see-through for the user's image
+uniform float u_cwhite;    // 1 = draw the user's image in white instead of black
+
+// Where the middle of the colour blend sits on screen (x right, y down, each 0..1; 0.5 = centre).
+uniform vec2 u_cross;
+
+// Vignette: the edges fade toward a colour.
+uniform vec3 u_vigC;
+uniform float u_vigA;      // opacity at the very edge; 0 = off
+uniform float u_vigS;      // how far in the fade reaches, 0..1
+
+// Fade line: the overlay is at full strength on one side of a line and fades out across it. The line
+// can be bent toward a pull point. All of these are worked out by FadeLine.java for the screen's shape.
+uniform float u_fadeOn;    // 0 = no fade, overlay everywhere
+uniform vec2 u_fA;         // a point on the line (x scaled by the aspect ratio, y up)
+uniform vec2 u_fT;         // unit vector along the line
+uniform vec2 u_fN;         // unit vector across the line, pointing to the side that keeps the overlay
+uniform float u_fW;        // half-width of the fade
+uniform float u_fShift;    // how far the line is pulled at its most bent point (along u_fN)
+uniform float u_fTP;       // where along the line that most bent point is
+uniform float u_fSig;      // how wide the bend is along the line
 
 const float PI = 3.14159265;
 const float TAU = 6.28318530718;
@@ -53,10 +77,16 @@ vec3 row3(vec3 a, vec3 b, vec3 c, float fx) {
   return mix(l, r, step(0.5, fx));
 }
 
+// Smoothly moves the blend's midpoint (0.5) to position c, leaving the ends where they are.
+float bias(float f, float c) {
+  float p = (2.0 * c - 1.0) / (1.0 - c);
+  return f / (p * (1.0 - f) + 1.0);
+}
+
 // a.x runs left to right, a.y top to bottom.
 vec3 tile(vec2 a) {
-  float fx = pingpong(a.x);
-  float fy = pingpong(a.y);
+  float fx = bias(pingpong(a.x), u_cross.x);
+  float fy = bias(pingpong(a.y), u_cross.y);
   vec3 top = row3(u_c0, u_c1, u_c2, fx);
   vec3 bot = row3(u_c5, u_c4, u_c3, fx);
   return mix(top, bot, fy);
@@ -274,7 +304,7 @@ vec4 mosaic(vec2 uv, float aspect, float kind) {
   float h2 = hash21(cell + 9.1);
   float h3 = hash21(cell + 23.3);
   float s = 0.84 + 0.16 * h1;
-  float aa = 1.5 / (u_res.y / u_odens);
+  float aa = 1.5 / (u_res.y / u_odens) + 0.35 * u_oblur;
   p /= s;
   aa /= s;
   vec4 res;
@@ -304,7 +334,7 @@ vec4 honeycomb(vec2 uv, float aspect) {
   vec2 gv = dot(a, a) < dot(b, b) ? a : b;
   vec2 id = g - gv;
   float hd = max(dot(abs(gv), vec2(0.5, 0.8660254)), abs(gv.x));
-  float aa = 1.5 / (u_res.y / dens);
+  float aa = 1.5 / (u_res.y / dens) + 0.35 * u_oblur;
   float line = smoothstep(0.43 - aa, 0.43 + aa, hd);
   float fillA = 0.10 + 0.30 * hash21(id + 3.3);
   float a2 = max(line * 0.95, fillA);
@@ -319,7 +349,7 @@ vec4 harlequin(vec2 uv, float aspect) {
   vec2 f = fract(q);
   float par = mod(c.x + c.y, 2.0);
   vec2 e = min(f, 1.0 - f);
-  float aa = 1.5 / (u_res.y / dens);
+  float aa = 1.5 / (u_res.y / dens) + 0.3 * u_oblur;
   float edge = 1.0 - smoothstep(0.015, 0.015 + 2.0 * aa, min(e.x, e.y));
   vec4 res = par < 0.5 ? layer(vec3(1.0), 0.70) : layer(vec3(0.0), 0.40);
   res = over(res, layer(vec3(1.0, 0.9, 0.6), edge));
@@ -333,6 +363,7 @@ vec4 harlequin(vec2 uv, float aspect) {
 vec4 frostLayer(vec2 uv, float aspect) {
   vec2 g = vec2(uv.x * aspect, uv.y) * u_odens * 12.0;
   float grain = vnoise(g) * 0.6 + vnoise(g * 2.3 + 11.0) * 0.4;
+  grain = mix(grain, 0.5, 0.85 * u_oblur);
   float streak = vnoise(vec2(g.x * 0.08, g.y * 0.9));
   vec2 q = (uv - 0.5) * vec2(aspect, 1.0);
   float edge = smoothstep(0.15, 0.7, length(q));
@@ -369,7 +400,7 @@ float caustic(vec2 uv, float aspect) {
   }
   c /= 5.0;
   c = 1.17 - pow(c, 1.4);
-  return pow(abs(c), 8.0);
+  return pow(abs(c), mix(8.0, 2.0, u_oblur));
 }
 
 vec4 waterLayer(vec2 uv, float aspect) {
@@ -379,36 +410,77 @@ vec4 waterLayer(vec2 uv, float aspect) {
   return res;
 }
 
+// The user's own picture, one copy per cell. y is flipped so the picture is upright.
+vec4 customLayer(vec2 uv, float aspect) {
+  vec2 g = vec2(uv.x * aspect, uv.y) * u_odens;
+  float ink = texture2D(u_tex, vec2(g.x, -g.y), u_oblur * 6.0).a;
+  ink = mix(ink, 1.0 - ink, u_cinvert);
+  return layer(vec3(u_cwhite), ink);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fade line: 1 where the overlay is shown, 0 where only the colours show.
+// ---------------------------------------------------------------------------------------------
+
+float fadeMask(vec2 uv, float aspect) {
+  if (u_fadeOn < 0.5) {
+    return 1.0;
+  }
+  vec2 r = vec2(uv.x * aspect, uv.y) - u_fA;
+  float d = dot(r, u_fN);
+  float k = (dot(r, u_fT) - u_fTP) / u_fSig;
+  float shift = u_fShift * exp(-k * k);
+  return smoothstep(-u_fW, u_fW, d - shift);
+}
+
 // ---------------------------------------------------------------------------------------------
 
 void main() {
   vec2 uv = gl_FragCoord.xy / u_res;
   float aspect = u_res.x / u_res.y;
   float o = u_overlay;
+  float fm = o > 0.5 ? fadeMask(uv, aspect) : 1.0;
 
   vec2 duv = vec2(0.0);
   if (o > 0.5 && o < 1.5) {
-    duv = frostShift(uv, aspect);
+    duv = frostShift(uv, aspect) * fm;
   } else if (o > 1.5 && o < 2.5) {
-    duv = waterShift(uv, aspect);
+    duv = waterShift(uv, aspect) * fm;
   }
 
   vec3 col = washColour(uv + duv, aspect);
 
+  // The overlay's own coordinates: turned about the screen's centre by the rotation setting.
+  vec2 ruv = uv;
+  if (abs(u_orot) > 0.0001) {
+    vec2 rp = rot((uv - 0.5) * vec2(aspect, 1.0), u_orot);
+    ruv = rp / vec2(aspect, 1.0) + 0.5;
+  }
+
   if (o > 0.5) {
     vec4 L;
     if (o < 1.5) {
-      L = frostLayer(uv, aspect);
+      L = frostLayer(ruv, aspect);
     } else if (o < 2.5) {
-      L = waterLayer(uv, aspect);
+      L = waterLayer(ruv, aspect);
     } else if (o < 8.5) {
-      L = mosaic(uv, aspect, o);
+      L = mosaic(ruv, aspect, o);
     } else if (o < 9.5) {
-      L = honeycomb(uv, aspect);
+      L = honeycomb(ruv, aspect);
+    } else if (o < 10.5) {
+      L = harlequin(ruv, aspect);
     } else {
-      L = harlequin(uv, aspect);
+      L = customLayer(ruv, aspect);
     }
-    col = col * (1.0 - L.a * u_oalpha) + L.rgb * u_oalpha;
+    float k = u_oalpha * fm;
+    col = col * (1.0 - L.a * k) + L.rgb * k;
+  }
+
+  if (u_vigA > 0.001) {
+    vec2 q = abs(uv - 0.5) * 2.0;
+    float r = pow(q.x * q.x * q.x + q.y * q.y * q.y, 0.3333333);
+    float w = smoothstep(1.0 - u_vigS, 1.0, r);
+    col = mix(col, u_vigC, w * u_vigA);
   }
 
   // Tiny noise to hide banding in slow gradients.

@@ -20,6 +20,8 @@ final class BlendView extends View {
     private final int[] pixels = new int[N * N];
     private final float cornerPx;
     private int[] slots = Prefs.DEFAULT_COLORS.clone();
+    private float crossX = 0.5f;
+    private float crossY = 0.5f;
 
     BlendView(Context context, float cornerDp) {
         super(context);
@@ -32,17 +34,35 @@ final class BlendView extends View {
         invalidate();
     }
 
-    @Override
-    protected void onDraw(Canvas canvas) {
-        for (int y = 0; y < N; y++) {
-            float fy = y / (float) (N - 1);
-            for (int x = 0; x < N; x++) {
-                float fx = x / (float) (N - 1);
+    /** Where the middle of the blend sits (each 0..1, 0.5 = the centre). */
+    void setCross(float x, float y) {
+        crossX = x;
+        crossY = y;
+        invalidate();
+    }
+
+    /** Moves the blend's midpoint (0.5) to position c; same maths as the shader's bias(). */
+    static float bias(float f, float c) {
+        float p = (2f * c - 1f) / (1f - c);
+        return f / (p * (1f - f) + 1f);
+    }
+
+    /** Fills pixels (n * n, row by row from the top) with the blend of the six slot colours. */
+    static void fill(int[] slots, int[] pixels, int n, float crossX, float crossY) {
+        for (int y = 0; y < n; y++) {
+            float fy = bias(y / (float) (n - 1), crossY);
+            for (int x = 0; x < n; x++) {
+                float fx = bias(x / (float) (n - 1), crossX);
                 int top = row(slots[0], slots[1], slots[2], fx);
                 int bottom = row(slots[5], slots[4], slots[3], fx);
-                pixels[y * N + x] = lerp(top, bottom, fy);
+                pixels[y * n + x] = lerp(top, bottom, fy);
             }
         }
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        fill(slots, pixels, N, crossX, crossY);
         bitmap.setPixels(pixels, 0, N, 0, 0, N, N);
 
         rect.set(0, 0, getWidth(), getHeight());
