@@ -136,4 +136,12 @@
     <string name="share_message">My Colour Wash look: %1$s</string>
     <string name="share_copied">Look code copied.</string>
     <string name="share_applied">Look applied.</string>
+
+    <string name="perf_heading">Performance test</string>
+    <string name="perf_note">Times how long each overlay and effect takes to draw on this phone’s graphics chip, using your colours. It takes about half a minute; keep this screen open. You can share the results as text.</string>
+    <string name="perf_run">Run performance test</string>
+    <string name="perf_title">Performance test</string>
+    <string name="perf_running">Testing… %1$d of %2$d</string>
+    <string name="perf_share">Share results</string>
+    <string name="perf_close">Close</string>
 </resources>

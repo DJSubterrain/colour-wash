@@ -152,7 +152,9 @@ public class SettingsActivity extends Activity {
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setPadding(dp(16), dp(12), dp(16), 0);
+        outer.setFocusableInTouchMode(true);   // so no number box grabs focus (and the keyboard) on start
         setContentView(outer);
+        outer.requestFocus();
 
         // --- Set wallpaper (stays above the tabs)
         Button apply = new Button(this);
@@ -200,7 +202,7 @@ public class SettingsActivity extends Activity {
         previewSizeLabel.setTextSize(13);
         previewRow.addView(previewSizeLabel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        previewSizeBar = new SeekBar(this);
+        previewSizeBar = new NumSeekBar(this);
         previewSizeBar.setMax(100);
         previewSizeBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -327,7 +329,8 @@ public class SettingsActivity extends Activity {
 
         // --- How many colours
         countHeading = addHeading(colourPage, "");
-        countBar = new SeekBar(this);
+        countBar = new NumSeekBar(this);
+        ((NumSeekBar) countBar).entry = false;
         countBar.setMax(Prefs.MAX_COLOURS - Prefs.MIN_COLOURS);
         countBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -404,7 +407,7 @@ public class SettingsActivity extends Activity {
             LinearLayout group = new LinearLayout(this);
             group.setOrientation(LinearLayout.VERTICAL);
             amtHeadings[i] = addHeading(group, "");
-            amtBars[i] = new SeekBar(this);
+            amtBars[i] = new NumSeekBar(this);
             amtBars[i].setMax(100);
             amtBars[i].setOnSeekBarChangeListener(new SimpleSeekListener() {
                 @Override
@@ -448,7 +451,7 @@ public class SettingsActivity extends Activity {
         invertBox = addCheck(overlayPage, R.string.custom_invert, Prefs.KEY_CUSTOM_INVERT);
         whiteBox = addCheck(overlayPage, R.string.custom_white, Prefs.KEY_CUSTOM_WHITE);
         opacityHeading = addHeading(overlayPage, "");
-        opacityBar = new SeekBar(this);
+        opacityBar = new NumSeekBar(this);
         opacityBar.setMax(100);
         opacityBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -463,7 +466,7 @@ public class SettingsActivity extends Activity {
         addHeading(overlayPage, getString(R.string.overlay_zoom));
         zoomBar = addSlider(overlayPage, Prefs.KEY_OZOOM);
         rotHeading = addHeading(overlayPage, "");
-        rotBar = new SeekBar(this);
+        rotBar = new NumSeekBar(this);
         rotBar.setMax(359);
         rotBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -476,7 +479,7 @@ public class SettingsActivity extends Activity {
         });
         overlayPage.addView(rotBar, matchWrap());
         blurHeading = addHeading(overlayPage, "");
-        blurBar = new SeekBar(this);
+        blurBar = new NumSeekBar(this);
         blurBar.setMax(100);
         blurBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -490,7 +493,7 @@ public class SettingsActivity extends Activity {
         overlayPage.addView(blurBar, matchWrap());
         addNote(overlayPage, getString(R.string.overlay_blur_note));
         rippleHeading = addHeading(overlayPage, "");
-        rippleBar = new SeekBar(this);
+        rippleBar = new NumSeekBar(this);
         rippleBar.setMax(100);
         rippleBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -504,7 +507,7 @@ public class SettingsActivity extends Activity {
         overlayPage.addView(rippleBar, matchWrap());
         addNote(overlayPage, getString(R.string.overlay_ripple_note));
         causHeading = addHeading(overlayPage, "");
-        causBar = new SeekBar(this);
+        causBar = new NumSeekBar(this);
         causBar.setMax(100);
         causBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -528,7 +531,8 @@ public class SettingsActivity extends Activity {
         battDetails = new LinearLayout(this);
         battDetails.setOrientation(LinearLayout.VERTICAL);
         battLevelHeading = addHeading(battDetails, "");
-        battLevelBar = new SeekBar(this);
+        battLevelBar = new NumSeekBar(this);
+        ((NumSeekBar) battLevelBar).offset = 5;
         battLevelBar.setMax(45);   // 5..50 per cent
         battLevelBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -551,7 +555,8 @@ public class SettingsActivity extends Activity {
         battFpsGroup = new LinearLayout(this);
         battFpsGroup.setOrientation(LinearLayout.VERTICAL);
         battFpsHeading = addHeading(battFpsGroup, "");
-        battFpsBar = new SeekBar(this);
+        battFpsBar = new NumSeekBar(this);
+        ((NumSeekBar) battFpsBar).offset = Prefs.MIN_FPS;
         battFpsBar.setMax(Prefs.MAX_FPS - Prefs.MIN_FPS);
         battFpsBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -585,6 +590,14 @@ public class SettingsActivity extends Activity {
         useCode.setOnClickListener(v -> showUseCodeDialog());
         morePage.addView(useCode, matchWrap());
 
+        // --- Performance test
+        addHeading(morePage, getString(R.string.perf_heading));
+        addNote(morePage, getString(R.string.perf_note));
+        Button perfBtn = new Button(this);
+        perfBtn.setText(R.string.perf_run);
+        perfBtn.setOnClickListener(v -> startPerformanceTest());
+        morePage.addView(perfBtn, matchWrap());
+
         addHeading(morePage, getString(R.string.layout_heading));
         CheckBox tabsBox = new CheckBox(this);
         tabsBox.setText(R.string.layout_tabs);
@@ -599,7 +612,8 @@ public class SettingsActivity extends Activity {
         morePage.addView(tabsBox, matchWrap());
 
         fpsHeading = addHeading(morePage, "");
-        fpsBar = new SeekBar(this);
+        fpsBar = new NumSeekBar(this);
+        ((NumSeekBar) fpsBar).offset = Prefs.MIN_FPS;
         fpsBar.setMax(Prefs.MAX_FPS - Prefs.MIN_FPS);
         fpsBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -699,7 +713,7 @@ public class SettingsActivity extends Activity {
         vignettePage.addView(colourRow, matchWrap());
 
         vigAlphaHeading = addHeading(vignettePage, "");
-        vigAlphaBar = new SeekBar(this);
+        vigAlphaBar = new NumSeekBar(this);
         vigAlphaBar.setMax(100);
         vigAlphaBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -713,7 +727,7 @@ public class SettingsActivity extends Activity {
         });
         vignettePage.addView(vigAlphaBar, matchWrap());
         vigSizeHeading = addHeading(vignettePage, "");
-        vigSizeBar = new SeekBar(this);
+        vigSizeBar = new NumSeekBar(this);
         vigSizeBar.setMax(100);
         vigSizeBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -734,7 +748,7 @@ public class SettingsActivity extends Activity {
         // --- Motion page
         addNote(motionPage, getString(R.string.motion_intro));
         tiltHeading = addHeading(motionPage, "");
-        tiltBar = new SeekBar(this);
+        tiltBar = new NumSeekBar(this);
         tiltBar.setMax(100);
         tiltBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -748,10 +762,198 @@ public class SettingsActivity extends Activity {
         motionPage.addView(tiltBar, matchWrap());
         addNote(motionPage, getString(previewMotion.available() ? R.string.tilt_note : R.string.tilt_no_sensor));
 
+        addNumberBoxes(outer);
         useTabs = prefs.getInt(KEY_TABS, 0) == 1;
         openMask = prefs.getInt(KEY_OPEN, 1);   // the first section starts open
         applyLayout();
         refreshUi();
+    }
+
+    // ---- Performance test -----------------------------------------------------------------------------
+
+    private SharedPreferences.Editor benchBase(SharedPreferences scratch) {
+        SharedPreferences.Editor e = scratch.edit().clear();
+        Prefs.putColours(e, Prefs.readColours(prefs), Prefs.readCount(prefs));
+        e.putInt(Prefs.KEY_DIRECTION, prefs.getInt(Prefs.KEY_DIRECTION, Prefs.DEF_DIRECTION));
+        e.putInt(Prefs.KEY_SPEED, prefs.getInt(Prefs.KEY_SPEED, Prefs.DEF_SPEED));
+        e.putInt(Prefs.KEY_BANDS, prefs.getInt(Prefs.KEY_BANDS, Prefs.DEF_BANDS));
+        e.putInt(Prefs.KEY_WAVE, prefs.getInt(Prefs.KEY_WAVE, Prefs.DEF_WAVE));
+        e.putInt(Prefs.KEY_OALPHA, 60);
+        e.putInt(Prefs.KEY_OZOOM, 50);
+        e.putLong(Prefs.KEY_CUSTOM_VER, prefs.getLong(Prefs.KEY_CUSTOM_VER, 0L));
+        return e;
+    }
+
+    private java.util.List<WashRenderer.BenchCase> buildBenchCases() {
+        SharedPreferences scratch = getSharedPreferences("bench_tmp", MODE_PRIVATE);
+        java.util.List<WashRenderer.BenchCase> cases = new java.util.ArrayList<>();
+        cases.add(new WashRenderer.BenchCase("Your current settings", Prefs.load(prefs)));
+        SharedPreferences.Editor e = benchBase(scratch);
+        e.putInt(Prefs.KEY_OVERLAY, 0).commit();
+        cases.add(new WashRenderer.BenchCase("No overlay (colours only)", Prefs.load(scratch)));
+        for (int pos = 1; pos < Prefs.OVERLAY_ORDER.length; pos++) {
+            int overlay = Prefs.OVERLAY_ORDER[pos];
+            if (overlay == Prefs.OVERLAY_CUSTOM && !CustomTile.exists(this)) {
+                continue;
+            }
+            benchBase(scratch).putInt(Prefs.KEY_OVERLAY, overlay).commit();
+            cases.add(new WashRenderer.BenchCase(Prefs.OVERLAY_LABELS[overlay], Prefs.load(scratch)));
+        }
+        String[] extraLabels = {
+                "Pumpkins + water ripple 100%", "Pumpkins + blur 100%", "Pumpkins + water light 100%",
+                "Pumpkins + fade line", "Pumpkins + vignette", "Water, waves 100%", "Smoke, thickness 100%",
+                "Energy, sparking 100%"};
+        for (int i = 0; i < extraLabels.length; i++) {
+            SharedPreferences.Editor x = benchBase(scratch);
+            switch (i) {
+                case 0:
+                    x.putInt(Prefs.KEY_OVERLAY, 4).putInt(Prefs.KEY_RIPPLE, 100);
+                    break;
+                case 1:
+                    x.putInt(Prefs.KEY_OVERLAY, 4).putInt(Prefs.KEY_OBLUR, 100);
+                    break;
+                case 2:
+                    x.putInt(Prefs.KEY_OVERLAY, 4).putInt(Prefs.KEY_CAUSTIC, 100);
+                    break;
+                case 3:
+                    x.putInt(Prefs.KEY_OVERLAY, 4).putInt(Prefs.KEY_FADE_ON, 1)
+                            .putFloat(Prefs.KEY_FADE_AX, 0.2f).putFloat(Prefs.KEY_FADE_AY, 0.5f)
+                            .putFloat(Prefs.KEY_FADE_BX, 0.8f).putFloat(Prefs.KEY_FADE_BY, 0.5f)
+                            .putFloat(Prefs.KEY_FADE_PX, 0.5f).putFloat(Prefs.KEY_FADE_PY, 0.3f);
+                    break;
+                case 4:
+                    x.putInt(Prefs.KEY_OVERLAY, 4).putInt(Prefs.KEY_VIG_ALPHA, 60);
+                    break;
+                case 5:
+                    x.putInt(Prefs.KEY_OVERLAY, Prefs.OVERLAY_WATER).putInt(Prefs.KEY_AMT_WATER, 100);
+                    break;
+                case 6:
+                    x.putInt(Prefs.KEY_OVERLAY, Prefs.OVERLAY_SMOKE).putInt(Prefs.KEY_AMT_SMOKE, 100);
+                    break;
+                default:
+                    x.putInt(Prefs.KEY_OVERLAY, Prefs.OVERLAY_ENERGY).putInt(Prefs.KEY_AMT_ENERGY, 100);
+                    break;
+            }
+            x.commit();
+            cases.add(new WashRenderer.BenchCase(extraLabels[i], Prefs.load(scratch)));
+        }
+        return cases;
+    }
+
+    private String benchHeader() {
+        String version = "?";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            // leave it as ?
+        }
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        float hz = getWindowManager().getDefaultDisplay().getRefreshRate();
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+        StringBuilder sb = new StringBuilder();
+        sb.append("Colour Wash performance test\n");
+        sb.append("App version: ").append(version).append("\n");
+        sb.append("Phone: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL)
+                .append(", Android ").append(android.os.Build.VERSION.RELEASE)
+                .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
+        sb.append("Screen: ").append(m.widthPixels).append(" x ").append(m.heightPixels)
+                .append(" at ").append(Math.round(hz)).append(" Hz\n");
+        sb.append("Battery Saver on: ").append(pm != null && pm.isPowerSaveMode()).append("\n");
+        sb.append("Chosen frame rate: ").append(prefs.getInt(Prefs.KEY_FPS, Prefs.DEF_FPS)).append(" fps\n");
+        return sb.toString();
+    }
+
+    private void startPerformanceTest() {
+        final java.util.List<WashRenderer.BenchCase> cases = buildBenchCases();
+        final android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        final int w = Math.min(m.widthPixels, m.heightPixels);
+        final int h = Math.max(m.widthPixels, m.heightPixels);
+        final TextView status = new TextView(this);
+        status.setPadding(dp(24), dp(16), dp(24), dp(8));
+        status.setText(getString(R.string.perf_running, 0, cases.size()));
+        final AlertDialog progress = new AlertDialog.Builder(this)
+                .setTitle(R.string.perf_title)
+                .setView(status)
+                .setCancelable(false)
+                .create();
+        progress.show();
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        previewRenderer.setVisible(false);   // so the preview does not compete for the graphics chip
+        final WashRenderer bench = new WashRenderer(getApplicationContext());
+        bench.runBenchmark(w, h, cases, new WashRenderer.BenchListener() {
+            @Override
+            public void onProgress(final int done, final int total) {
+                runOnUiThread(() -> status.setText(getString(R.string.perf_running, done, total)));
+            }
+
+            @Override
+            public void onDone(final String body) {
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    bench.destroy();
+                    previewRenderer.setVisible(true);
+                    showBenchReport(benchHeader() + "\n" + body);
+                });
+            }
+        });
+    }
+
+    private void showBenchReport(final String report) {
+        TextView text = new TextView(this);
+        text.setTypeface(Typeface.MONOSPACE);
+        text.setTextSize(11);
+        text.setText(report);
+        text.setTextIsSelectable(true);
+        text.setPadding(dp(16), dp(8), dp(16), dp(8));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(text);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.perf_title)
+                .setView(sv)
+                .setPositiveButton(R.string.perf_share, (d, w) -> {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_TEXT, report);
+                    try {
+                        startActivity(Intent.createChooser(send, getString(R.string.perf_share)));
+                    } catch (ActivityNotFoundException e) {
+                        Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton(R.string.perf_close, null)
+                .show();
+    }
+
+    /** Puts a number box beside every slider (see NumSeekBar) so exact values can be typed. */
+    private void addNumberBoxes(ViewGroup parent) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (child instanceof NumSeekBar) {
+                NumSeekBar bar = (NumSeekBar) child;
+                if (!bar.entry) {
+                    continue;
+                }
+                EditText box = bar.attachEntry(getResources().getDisplayMetrics().density);
+                if (parent instanceof LinearLayout && ((LinearLayout) parent).getOrientation() == LinearLayout.HORIZONTAL) {
+                    parent.addView(box, i + 1, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    i++;
+                } else {
+                    ViewGroup.LayoutParams lp = bar.getLayoutParams();
+                    parent.removeViewAt(i);
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.addView(bar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    row.addView(box, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    parent.addView(row, i, lp != null ? lp : matchWrap());
+                }
+            } else if (child instanceof ViewGroup && !(child instanceof NumSeekBar)) {
+                addNumberBoxes((ViewGroup) child);
+            }
+        }
     }
 
     // ---- Live preview and sensors ------------------------------------------------------------
@@ -1438,7 +1640,7 @@ public class SettingsActivity extends Activity {
     }
 
     private SeekBar addSlider(LinearLayout root, final String key) {
-        SeekBar bar = new SeekBar(this);
+        SeekBar bar = new NumSeekBar(this);
         bar.setMax(100);
         bar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
@@ -1453,7 +1655,7 @@ public class SettingsActivity extends Activity {
     }
 
     private SeekBar addFadeSlider(LinearLayout page, final String key) {
-        SeekBar bar = new SeekBar(this);
+        SeekBar bar = new NumSeekBar(this);
         bar.setMax(100);
         bar.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override

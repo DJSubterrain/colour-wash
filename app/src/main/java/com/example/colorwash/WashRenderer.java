@@ -161,6 +161,123 @@ final class WashRenderer implements Runnable {
         });
     }
 
+    /** One thing to time in the performance test. */
+    static final class BenchCase {
+        final String label;
+        final Prefs.Snapshot snapshot;
+
+        BenchCase(String label, Prefs.Snapshot snapshot) {
+            this.label = label;
+            this.snapshot = snapshot;
+        }
+    }
+
+    interface BenchListener {
+        /** Called from the GL thread after each case. */
+        void onProgress(int done, int total);
+
+        /** Called from the GL thread with the finished report text. */
+        void onDone(String report);
+    }
+
+    /**
+     * Times how long each case takes to draw at w x h pixels (using an off-screen surface, so it
+     * measures the graphics chip and not the screen's refresh rate). Use a renderer made just for this.
+     */
+    void runBenchmark(final int w, final int h, final java.util.List<BenchCase> cases, final BenchListener listener) {
+        handler.post(() -> {
+            StringBuilder out = new StringBuilder();
+            int width = w;
+            int height = h;
+            boolean ok = initEglOffscreen(width, height);
+            if (!ok) {
+                width = Math.max(64, w / 2);
+                height = Math.max(64, h / 2);
+                ok = initEglOffscreen(width, height);
+            }
+            if (!ok) {
+                releaseEgl();
+                listener.onDone("The performance test could not start (no off-screen graphics surface).");
+                return;
+            }
+            String gpu = GLES20.glGetString(GLES20.GL_RENDERER);
+            out.append("Graphics: ").append(gpu).append(" (").append(GLES20.glGetString(GLES20.GL_VENDOR)).append(")\n");
+            out.append("Test size: ").append(width).append(" x ").append(height).append(" pixels")
+                    .append(width != w ? " (half size: full size was not available)" : "").append("\n\n");
+            out.append(String.format(java.util.Locale.US, "%-34s %8s %8s %8s%n", "Effect", "avg ms", "worst ms", "max fps"));
+            for (int c = 0; c < cases.size(); c++) {
+                BenchCase bc = cases.get(c);
+                settings = bc.snapshot;
+                lastNanos = 0;
+                for (int i = 0; i < 4; i++) {   // warm up (compiles, uploads, caches)
+                    drawFrame();
+                    GLES20.glFinish();
+                }
+                long[] times = new long[120];
+                int n = 0;
+                long begin = System.nanoTime();
+                while (n < times.length && (n < 10 || System.nanoTime() - begin < 1_200_000_000L)) {
+                    long t0 = System.nanoTime();
+                    drawFrame();
+                    GLES20.glFinish();
+                    times[n++] = System.nanoTime() - t0;
+                }
+                java.util.Arrays.sort(times, 0, n);
+                double sum = 0;
+                for (int i = 0; i < n; i++) {
+                    sum += times[i];
+                }
+                double avg = sum / n / 1e6;
+                double worst = times[Math.max(0, (int) Math.ceil(n * 0.95) - 1)] / 1e6;   // 95th percentile
+                out.append(String.format(java.util.Locale.US, "%-34s %8.2f %8.2f %8.0f%n",
+                        bc.label, avg, worst, Math.min(999.0, 1000.0 / avg)));
+                listener.onProgress(c + 1, cases.size());
+            }
+            releaseEgl();
+            listener.onDone(out.toString());
+        });
+    }
+
+    private boolean initEglOffscreen(int w, int h) {
+        releaseEgl();
+        display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+        if (display == EGL14.EGL_NO_DISPLAY) {
+            return false;
+        }
+        int[] version = new int[2];
+        if (!EGL14.eglInitialize(display, version, 0, version, 1)) {
+            return false;
+        }
+        int[] configAttribs = {
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_NONE
+        };
+        EGLConfig[] configs = new EGLConfig[1];
+        int[] numConfigs = new int[1];
+        if (!EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0)
+                || numConfigs[0] < 1) {
+            return false;
+        }
+        int[] contextAttribs = {EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE};
+        context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, contextAttribs, 0);
+        if (context == EGL14.EGL_NO_CONTEXT) {
+            return false;
+        }
+        int[] surfaceAttribs = {EGL14.EGL_WIDTH, w, EGL14.EGL_HEIGHT, h, EGL14.EGL_NONE};
+        eglSurface = EGL14.eglCreatePbufferSurface(display, configs[0], surfaceAttribs, 0);
+        if (eglSurface == EGL14.EGL_NO_SURFACE) {
+            return false;
+        }
+        if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) {
+            return false;
+        }
+        return buildProgram();
+    }
+
     void surfaceDestroyed() {
         runAndWait(this::releaseEgl);
     }
