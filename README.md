@@ -19,6 +19,7 @@ Settings are grouped into collapsible sections (tap a bar to open or close it): 
 - **Save battery** (More section) – lower the frame rate or pause when the battery is low or Android's Battery Saver is on.
 - **Share a look** (More section) – copy or send a short look code; the other person pastes it under *Use a look code*.
 - **Number boxes** beside every slider, to type an exact value.
+- **Picture resolution** (More section) – draw fewer pixels and stretch them, to save battery.
 - **Performance test** (More section) – times every overlay and effect on your phone and lets you share the results.
 - Export/import now includes all of the above, including your image.
 
