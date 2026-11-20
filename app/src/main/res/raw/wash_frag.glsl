@@ -39,6 +39,7 @@ uniform float u_oblur;     // overlay blur / bokeh 0..1
 uniform float u_ripple;    // how strongly the pattern is rippled like it is seen through water, 0..1
 uniform float u_amt;       // the chosen overlay's own amount, 0..1 (0.5 = the usual look): smoke thickness,
                            // water waves or energy sparking
+uniform vec2 u_tilt;       // the phone's tilt as a shift in screen heights; the overlay moves by this, the colours by less
 uniform float u_caus;      // strength of the water light (caustics) added over any overlay, 0..1
 uniform sampler2D u_tex;   // the user's own tile: the alpha channel is "ink" (1 = pattern)
 uniform float u_cinvert;   // 1 = swap ink and see-through for the user's image
@@ -525,12 +526,13 @@ void main() {
     duv = waterShift(uv, aspect, 1.0) * fm * 0.6;   // the colours beneath the smoke swim a little
   }
 
-  vec3 col = washColour(uv + duv, aspect);
+  vec3 col = washColour(uv + duv - 0.35 * u_tilt, aspect);
 
   // The overlay's own coordinates: turned about the screen's centre by the rotation setting.
-  vec2 ruv = uv;
+  vec2 ouv = uv + u_tilt;
+  vec2 ruv = ouv;
   if (abs(u_orot) > 0.0001) {
-    vec2 rp = rot((uv - 0.5) * vec2(aspect, 1.0), u_orot);
+    vec2 rp = rot((ouv - 0.5) * vec2(aspect, 1.0), u_orot);
     ruv = rp / vec2(aspect, 1.0) + 0.5;
   }
   if (rippleK > 0.001) {

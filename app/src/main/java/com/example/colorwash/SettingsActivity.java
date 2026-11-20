@@ -20,6 +20,13 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.ViewOutlineProvider;
+import android.graphics.Outline;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -70,16 +77,43 @@ public class SettingsActivity extends Activity {
     private TextView fpsHeading;
     private TextView fpsNote;
     private static final String KEY_TAB = "settings_tab";
-    private final LinearLayout[] pages = new LinearLayout[6];
-    private final Button[] tabButtons = new Button[6];
+    private final LinearLayout[] pages = new LinearLayout[7];
+    private final Button[] tabButtons = new Button[7];
     private int selectedTab;
     private static final String KEY_TABS = "ui_tabs";      // 1 = tabs along the top, 0 = collapsible sections
     private static final String KEY_OPEN = "ui_open";      // which sections are expanded (one bit each)
-    private final TextView[] headers = new TextView[6];
+    private final TextView[] headers = new TextView[7];
     private String[] tabNames;
     private HorizontalScrollView stripScroll;
     private boolean useTabs;
     private int openMask;
+
+    // Live preview (the real wallpaper drawing, inside the settings) and the sensors that drive it.
+    private WashRenderer previewRenderer;
+    private SurfaceView previewSurface;
+    private FrameLayout previewBox;
+    private MotionSource previewMotion;
+    private SeekBar previewSizeBar;
+    private TextView previewSizeLabel;
+    private SeekBar tiltBar;
+    private TextView tiltHeading;
+    private LinearLayout battDetails;
+    private LinearLayout battFpsGroup;
+    private Spinner battModeSpinner;
+    private SeekBar battLevelBar;
+    private SeekBar battFpsBar;
+    private TextView battLevelHeading;
+    private TextView battFpsHeading;
+    private CheckBox battSaverBox;
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener = (sp, key) -> {
+        pushPreviewSettings();
+        if (Prefs.KEY_TILT.equals(key)) {
+            updatePreviewMotion();
+        }
+        if (Prefs.KEY_BATT_MODE.equals(key)) {
+            updateBatteryControls();
+        }
+    };
     private FadeLineView fadeView;
     private SeekBar fadeSoftBar;
     private SeekBar fadePullBar;
@@ -128,10 +162,65 @@ public class SettingsActivity extends Activity {
         TextView hint = addNote(outer, getString(R.string.set_wallpaper_hint));
         hint.setPadding(0, dp(2), 0, dp(2));
 
+        // --- Live preview: the real wallpaper, drawn here. Its size is adjustable; the settings below
+        // take whatever space is left.
+        previewRenderer = new WashRenderer(getApplicationContext());
+        previewRenderer.setSettings(previewSnapshot());
+        previewSurface = new SurfaceView(this);
+        previewSurface.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(12));
+            }
+        });
+        previewSurface.setClipToOutline(true);
+        previewSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override
+            public void surfaceCreated(SurfaceHolder holder) {
+                previewRenderer.surfaceCreated(holder.getSurface());
+            }
+
+            @Override
+            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+            }
+
+            @Override
+            public void surfaceDestroyed(SurfaceHolder holder) {
+                previewRenderer.surfaceDestroyed();
+            }
+        });
+        previewBox = new FrameLayout(this);
+        previewBox.addView(previewSurface, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        outer.addView(previewBox, new LinearLayout.LayoutParams(dp(100), dp(100)));
+        LinearLayout previewRow = new LinearLayout(this);
+        previewRow.setOrientation(LinearLayout.HORIZONTAL);
+        previewRow.setGravity(Gravity.CENTER_VERTICAL);
+        previewSizeLabel = new TextView(this);
+        previewSizeLabel.setTextSize(13);
+        previewRow.addView(previewSizeLabel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        previewSizeBar = new SeekBar(this);
+        previewSizeBar.setMax(100);
+        previewSizeBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                applyPreviewSize(progress);
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_PREVIEW, progress).apply();
+                }
+            }
+        });
+        previewRow.addView(previewSizeBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        outer.addView(previewRow, matchWrap());
+        previewSizeBar.setProgress(prefs.getInt(Prefs.KEY_PREVIEW, Prefs.DEF_PREVIEW));
+        applyPreviewSize(previewSizeBar.getProgress());
+        previewMotion = new MotionSource(this, (x, y) -> previewRenderer.setTilt(x, y));
+
         // --- Tab strip
         tabNames = new String[]{
                 getString(R.string.tab_colours), getString(R.string.tab_pattern), getString(R.string.tab_overlay),
-                getString(R.string.tab_fade), getString(R.string.tab_vignette), getString(R.string.tab_more)};
+                getString(R.string.tab_fade), getString(R.string.tab_vignette), getString(R.string.tab_motion), getString(R.string.tab_more)};
         LinearLayout strip = new LinearLayout(this);
         strip.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < tabNames.length; i++) {
@@ -189,7 +278,8 @@ public class SettingsActivity extends Activity {
         final LinearLayout overlayPage = pages[2];
         final LinearLayout fadePage = pages[3];
         final LinearLayout vignettePage = pages[4];
-        final LinearLayout morePage = pages[5];
+        final LinearLayout motionPage = pages[5];
+        final LinearLayout morePage = pages[6];
 
         // --- Colours: a live preview of the blend with a dot at each colour's position
         addHeading(colourPage, getString(R.string.colours_heading));
@@ -429,6 +519,72 @@ public class SettingsActivity extends Activity {
         addNote(overlayPage, getString(R.string.overlay_caustic_note));
 
         // --- Frame rate, with a live battery note
+        // --- Save battery
+        addHeading(morePage, getString(R.string.batt_heading));
+        addNote(morePage, getString(R.string.batt_note));
+        battModeSpinner = addIndexSpinner(morePage, new String[]{
+                getString(R.string.batt_mode_off), getString(R.string.batt_mode_lower), getString(R.string.batt_mode_pause)},
+                Prefs.KEY_BATT_MODE, Prefs.DEF_BATT_MODE);
+        battDetails = new LinearLayout(this);
+        battDetails.setOrientation(LinearLayout.VERTICAL);
+        battLevelHeading = addHeading(battDetails, "");
+        battLevelBar = new SeekBar(this);
+        battLevelBar.setMax(45);   // 5..50 per cent
+        battLevelBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                battLevelHeading.setText(getString(R.string.batt_level, progress + 5));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_BATT_LEVEL, progress + 5).apply();
+                }
+            }
+        });
+        battDetails.addView(battLevelBar, matchWrap());
+        battSaverBox = new CheckBox(this);
+        battSaverBox.setText(R.string.batt_saver_too);
+        battSaverBox.setOnCheckedChangeListener((b, checked) -> {
+            if (b.isPressed()) {
+                prefs.edit().putInt(Prefs.KEY_BATT_SAVER, checked ? 1 : 0).apply();
+            }
+        });
+        battDetails.addView(battSaverBox, matchWrap());
+        battFpsGroup = new LinearLayout(this);
+        battFpsGroup.setOrientation(LinearLayout.VERTICAL);
+        battFpsHeading = addHeading(battFpsGroup, "");
+        battFpsBar = new SeekBar(this);
+        battFpsBar.setMax(Prefs.MAX_FPS - Prefs.MIN_FPS);
+        battFpsBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                battFpsHeading.setText(getString(R.string.batt_fps, progress + Prefs.MIN_FPS));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_BATT_FPS, progress + Prefs.MIN_FPS).apply();
+                }
+            }
+        });
+        battFpsGroup.addView(battFpsBar, matchWrap());
+        battDetails.addView(battFpsGroup, matchWrap());
+        morePage.addView(battDetails, matchWrap());
+
+        // --- Share a look
+        addHeading(morePage, getString(R.string.share_heading));
+        addNote(morePage, getString(R.string.share_note));
+        LinearLayout shareRow = new LinearLayout(this);
+        shareRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button shareBtn = new Button(this);
+        shareBtn.setText(R.string.share_send);
+        shareBtn.setOnClickListener(v -> shareLook());
+        shareRow.addView(shareBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button copyBtn = new Button(this);
+        copyBtn.setText(R.string.share_copy);
+        copyBtn.setOnClickListener(v -> copyLook());
+        shareRow.addView(copyBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        morePage.addView(shareRow, matchWrap());
+        Button useCode = new Button(this);
+        useCode.setText(R.string.share_use);
+        useCode.setOnClickListener(v -> showUseCodeDialog());
+        morePage.addView(useCode, matchWrap());
+
         addHeading(morePage, getString(R.string.layout_heading));
         CheckBox tabsBox = new CheckBox(this);
         tabsBox.setText(R.string.layout_tabs);
@@ -575,10 +731,166 @@ public class SettingsActivity extends Activity {
         if (savedInstanceState != null) {
             selectedTab = Prefs.clamp(savedInstanceState.getInt(KEY_TAB, selectedTab), 0, pages.length - 1);
         }
+        // --- Motion page
+        addNote(motionPage, getString(R.string.motion_intro));
+        tiltHeading = addHeading(motionPage, "");
+        tiltBar = new SeekBar(this);
+        tiltBar.setMax(100);
+        tiltBar.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                tiltHeading.setText(getString(R.string.tilt_heading, progress));
+                if (fromUser) {
+                    prefs.edit().putInt(Prefs.KEY_TILT, progress).apply();
+                }
+            }
+        });
+        motionPage.addView(tiltBar, matchWrap());
+        addNote(motionPage, getString(previewMotion.available() ? R.string.tilt_note : R.string.tilt_no_sensor));
+
         useTabs = prefs.getInt(KEY_TABS, 0) == 1;
         openMask = prefs.getInt(KEY_OPEN, 1);   // the first section starts open
         applyLayout();
         refreshUi();
+    }
+
+    // ---- Live preview and sensors ------------------------------------------------------------
+
+    private Prefs.Snapshot previewSnapshot() {
+        Prefs.Snapshot s = Prefs.load(prefs);
+        s.fps = Math.min(s.fps, 30);   // the preview does not need more than 30 fps
+        return s;
+    }
+
+    private void pushPreviewSettings() {
+        if (previewRenderer != null) {
+            previewRenderer.setSettings(previewSnapshot());
+        }
+    }
+
+    /** Sizes the preview box (screen-shaped) from the slider: 0 hides it, 100 is about half the screen height. */
+    private void applyPreviewSize(int percent) {
+        previewSizeLabel.setText(getString(R.string.preview_size, percent));
+        if (percent <= 0) {
+            previewBox.setVisibility(View.GONE);
+            return;
+        }
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int shortSide = Math.min(m.widthPixels, m.heightPixels);
+        int longSide = Math.max(m.widthPixels, m.heightPixels);
+        float aspect = shortSide / (float) longSide;
+        int h = Math.round(longSide * 0.5f * percent / 100f);
+        int w = Math.round(h * aspect);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        lp.setMargins(0, dp(6), 0, 0);
+        previewBox.setLayoutParams(lp);
+        previewBox.setVisibility(View.VISIBLE);
+    }
+
+    private void updatePreviewMotion() {
+        if (previewMotion == null) {
+            return;
+        }
+        if (prefs.getInt(Prefs.KEY_TILT, 0) > 0) {
+            previewMotion.start();
+        } else {
+            previewMotion.stop();
+        }
+    }
+
+    private void updateBatteryControls() {
+        int mode = prefs.getInt(Prefs.KEY_BATT_MODE, Prefs.DEF_BATT_MODE);
+        battDetails.setVisibility(mode > 0 ? View.VISIBLE : View.GONE);
+        battFpsGroup.setVisibility(mode == 1 ? View.VISIBLE : View.GONE);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener);
+        pushPreviewSettings();
+        previewRenderer.setVisible(true);
+        updatePreviewMotion();
+    }
+
+    @Override
+    protected void onPause() {
+        prefs.unregisterOnSharedPreferenceChangeListener(prefsListener);
+        previewRenderer.setVisible(false);
+        previewMotion.stop();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        previewRenderer.destroy();
+        super.onDestroy();
+    }
+
+    // ---- Share a look ---------------------------------------------------------------------------------
+
+    private String lookText() throws JSONException {
+        return getString(R.string.share_message, LookCode.make(this, prefs));
+    }
+
+    private void shareLook() {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, lookText());
+            startActivity(Intent.createChooser(send, getString(R.string.share_send)));
+        } catch (JSONException | ActivityNotFoundException e) {
+            Toast.makeText(this, getString(R.string.export_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void copyLook() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("Colour Wash look", lookText()));
+            Toast.makeText(this, R.string.share_copied, Toast.LENGTH_SHORT).show();
+        } catch (JSONException e) {
+            Toast.makeText(this, getString(R.string.export_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showUseCodeDialog() {
+        final EditText input = new EditText(this);
+        input.setHint(R.string.share_hint);
+        input.setMinLines(3);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        // If a look code is already on the clipboard, start with it.
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null
+                && cm.getPrimaryClip().getItemCount() > 0) {
+            CharSequence clip = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+            if (clip != null && clip.toString().contains(LookCode.PREFIX)) {
+                input.setText(clip);
+            }
+        }
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(dp(20), dp(8), dp(20), 0);
+        wrap.addView(input, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.share_use)
+                .setMessage(R.string.share_use_message)
+                .setView(wrap)
+                .setPositiveButton(R.string.import_button, (d, w) -> {
+                    try {
+                        String json = LookCode.decode(input.getText().toString());
+                        SettingsIO.apply(this, prefs, json);
+                        refreshUi();
+                        Toast.makeText(this, R.string.share_applied, Toast.LENGTH_SHORT).show();
+                    } catch (JSONException e) {
+                        Toast.makeText(this, getString(R.string.import_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void selectTab(int index) {
@@ -642,6 +954,17 @@ public class SettingsActivity extends Activity {
             amtBars[i].setProgress(prefs.getInt(AMT_KEY[i], Prefs.DEF_AMT));
             amtHeadings[i].setText(getString(AMT_LABEL[i], amtBars[i].getProgress()));
         }
+        tiltBar.setProgress(prefs.getInt(Prefs.KEY_TILT, 0));
+        tiltHeading.setText(getString(R.string.tilt_heading, tiltBar.getProgress()));
+        int battLevel = Prefs.clamp(prefs.getInt(Prefs.KEY_BATT_LEVEL, Prefs.DEF_BATT_LEVEL), 5, 50);
+        battLevelBar.setProgress(battLevel - 5);
+        battLevelHeading.setText(getString(R.string.batt_level, battLevel));
+        int battFps = Prefs.clamp(prefs.getInt(Prefs.KEY_BATT_FPS, Prefs.DEF_BATT_FPS), Prefs.MIN_FPS, Prefs.MAX_FPS);
+        battFpsBar.setProgress(battFps - Prefs.MIN_FPS);
+        battFpsHeading.setText(getString(R.string.batt_fps, battFps));
+        battSaverBox.setChecked(prefs.getInt(Prefs.KEY_BATT_SAVER, 1) == 1);
+        battModeSpinner.setSelection(Prefs.clamp(prefs.getInt(Prefs.KEY_BATT_MODE, Prefs.DEF_BATT_MODE), 0, 2));
+        updateBatteryControls();
         updateOverlayControls();
         causBar.setProgress(prefs.getInt(Prefs.KEY_CAUSTIC, 0));
         causHeading.setText(getString(R.string.overlay_caustic, causBar.getProgress()));

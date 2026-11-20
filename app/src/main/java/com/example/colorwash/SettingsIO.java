@@ -39,6 +39,13 @@ final class SettingsIO {
         o.put("smokeThickness", sp.getInt(Prefs.KEY_AMT_SMOKE, Prefs.DEF_AMT));
         o.put("waterWaves", sp.getInt(Prefs.KEY_AMT_WATER, Prefs.DEF_AMT));
         o.put("energySparking", sp.getInt(Prefs.KEY_AMT_ENERGY, Prefs.DEF_AMT));
+        o.put("tilt", sp.getInt(Prefs.KEY_TILT, 0));
+        JSONObject battery = new JSONObject();
+        battery.put("mode", sp.getInt(Prefs.KEY_BATT_MODE, Prefs.DEF_BATT_MODE));
+        battery.put("level", sp.getInt(Prefs.KEY_BATT_LEVEL, Prefs.DEF_BATT_LEVEL));
+        battery.put("frameRate", sp.getInt(Prefs.KEY_BATT_FPS, Prefs.DEF_BATT_FPS));
+        battery.put("alsoBatterySaver", sp.getInt(Prefs.KEY_BATT_SAVER, 1) == 1);
+        o.put("battery", battery);
         o.put("overlayWaterLight", sp.getInt(Prefs.KEY_CAUSTIC, 0));
         o.put("overlayRipple", sp.getInt(Prefs.KEY_RIPPLE, 0));
         o.put("customImageSwapDarkLight", sp.getInt(Prefs.KEY_CUSTOM_INVERT, 0) == 1);
@@ -123,6 +130,16 @@ final class SettingsIO {
         putInt(e, o, "smokeThickness", Prefs.KEY_AMT_SMOKE, 0, 100);
         putInt(e, o, "waterWaves", Prefs.KEY_AMT_WATER, 0, 100);
         putInt(e, o, "energySparking", Prefs.KEY_AMT_ENERGY, 0, 100);
+        putInt(e, o, "tilt", Prefs.KEY_TILT, 0, 100);
+        JSONObject battery = o.optJSONObject("battery");
+        if (battery != null) {
+            putInt(e, battery, "mode", Prefs.KEY_BATT_MODE, 0, 2);
+            putInt(e, battery, "level", Prefs.KEY_BATT_LEVEL, 5, 50);
+            putInt(e, battery, "frameRate", Prefs.KEY_BATT_FPS, Prefs.MIN_FPS, Prefs.MAX_FPS);
+            if (battery.has("alsoBatterySaver")) {
+                e.putInt(Prefs.KEY_BATT_SAVER, battery.optBoolean("alsoBatterySaver", true) ? 1 : 0);
+            }
+        }
         putInt(e, o, "overlayWaterLight", Prefs.KEY_CAUSTIC, 0, 100);
         putInt(e, o, "overlayRipple", Prefs.KEY_RIPPLE, 0, 100);
         if (o.has("customImageSwapDarkLight")) {

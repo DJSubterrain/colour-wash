@@ -70,6 +70,7 @@
     <string name="tab_overlay">Overlay</string>
     <string name="tab_fade">Fade</string>
     <string name="tab_vignette">Vignette</string>
+    <string name="tab_motion">Motion</string>
     <string name="tab_more">More</string>
 
     <string name="fade_intro">Make the overlay fade away across a line, leaving just the colours on the other side. The box below is shaped like your screen. The light haze shows where the overlay will appear, so choose an overlay on the Overlay tab first.</string>
@@ -108,4 +109,31 @@
     <string name="vig_colour">Edge colour…</string>
     <string name="vig_opacity">Vignette opacity: %1$d%% (far left is off)</string>
     <string name="vig_size">Fade distance: %1$d%% (how far in from the edges it reaches)</string>
+
+    <string name="preview_size">Preview %1$d%%</string>
+
+    <string name="motion_intro">Make the wallpaper react to how you hold your phone.</string>
+    <string name="tilt_heading">Tilt movement: %1$d%% (far left is off)</string>
+    <string name="tilt_note">As you tilt the phone the colours and the overlay shift slightly, the overlay a bit more, so glass, water and patterns seem to float above the colours. The motion sensor is only used while the wallpaper is showing. It measures tilt from how you usually hold the phone, so it settles after a few seconds. The preview above responds too.</string>
+    <string name="tilt_no_sensor">This phone does not report a motion sensor, so tilt cannot work.</string>
+
+    <string name="batt_heading">Save battery</string>
+    <string name="batt_note">Lower the frame rate or pause the animation when the battery is low, or when Android’s Battery Saver is on. The picture stays on screen; it just stops moving or moves less smoothly.</string>
+    <string name="batt_mode_off">Do nothing</string>
+    <string name="batt_mode_lower">Lower the frame rate</string>
+    <string name="batt_mode_pause">Pause the animation</string>
+    <string name="batt_level">When the battery is at or below: %1$d%% (not while charging)</string>
+    <string name="batt_saver_too">Also whenever Android’s Battery Saver is on</string>
+    <string name="batt_fps">Frame rate while saving: %1$d fps</string>
+
+    <string name="share_heading">Share a look</string>
+    <string name="share_note">A look code is a short piece of text holding your colours and settings. Send it in any message; the other person pastes it here. Saved palettes and your own overlay image are not included.</string>
+    <string name="share_send">Share this look…</string>
+    <string name="share_copy">Copy look code</string>
+    <string name="share_use">Use a look code…</string>
+    <string name="share_use_message">Paste a look code. This replaces your current colours and settings (your saved palettes are kept).</string>
+    <string name="share_hint">Look code (starts with CW1:)</string>
+    <string name="share_message">My Colour Wash look: %1$s</string>
+    <string name="share_copied">Look code copied.</string>
+    <string name="share_applied">Look applied.</string>
 </resources>

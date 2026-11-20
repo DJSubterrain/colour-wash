@@ -46,6 +46,10 @@ final class WashRenderer implements Runnable {
     private final Context appContext;
     private final String fragmentSource;
     private volatile Prefs.Snapshot settings;
+    private volatile float tiltX;
+    private volatile float tiltY;
+    private volatile int powerMode = PowerWatcher.NORMAL;
+    private volatile int powerFpsCap = 30;
 
     // Touched only on the GL thread.
     private EGLDisplay display = EGL14.EGL_NO_DISPLAY;
@@ -77,6 +81,7 @@ final class WashRenderer implements Runnable {
     private int uORot;
     private int uOBlur;
     private int uCaus;
+    private int uTilt;
     private int uAmt;
     private int uRipple;
     private int uTex;
@@ -127,6 +132,22 @@ final class WashRenderer implements Runnable {
 
     void setSettings(Prefs.Snapshot s) {
         settings = s;
+    }
+
+    /** The phone's tilt, each -1..1 (see MotionSource). */
+    void setTilt(float x, float y) {
+        tiltX = x;
+        tiltY = y;
+    }
+
+    /** Battery saving: PowerWatcher.NORMAL, LOWER_FPS (capped at fpsCap) or PAUSED (stops drawing). */
+    void setPowerState(int mode, int fpsCap) {
+        final boolean resume = powerMode == PowerWatcher.PAUSED && mode != PowerWatcher.PAUSED;
+        powerMode = mode;
+        powerFpsCap = fpsCap;
+        if (resume) {
+            handler.post(this::schedule);
+        }
     }
 
     void surfaceCreated(final Surface surface) {
@@ -208,7 +229,11 @@ final class WashRenderer implements Runnable {
         // Frame pacing: wait out whatever is left of this frame's time slot. Swapping already
         // waits for the display's vsync, so at 60 fps on a 60 Hz screen there is nothing left
         // to wait for, and on a 90/120 Hz screen this stops us drawing faster than asked.
-        long interval = 1_000_000_000L / settings.fps;
+        if (powerMode == PowerWatcher.PAUSED) {
+            return;   // one frame is already on screen; nothing more is drawn until power state changes
+        }
+        int fps = powerMode == PowerWatcher.LOWER_FPS ? Math.min(settings.fps, powerFpsCap) : settings.fps;
+        long interval = 1_000_000_000L / fps;
         long delayMs = (interval - (System.nanoTime() - start)) / 1_000_000L;
         handler.postDelayed(this, Math.max(0L, delayMs));
     }
@@ -256,6 +281,7 @@ final class WashRenderer implements Runnable {
         GLES20.glUniform1f(uORot, s.overlayRot);
         GLES20.glUniform1f(uOBlur, s.overlayBlur);
         GLES20.glUniform1f(uCaus, s.caustic);
+        GLES20.glUniform2f(uTilt, tiltX * s.tilt * 0.12f, tiltY * s.tilt * 0.12f);
         GLES20.glUniform1f(uAmt, s.amount);
         GLES20.glUniform1f(uRipple, s.ripple);
         GLES20.glUniform1f(uCInvert, s.customInvert);
@@ -402,6 +428,7 @@ final class WashRenderer implements Runnable {
         uORot = GLES20.glGetUniformLocation(p, "u_orot");
         uOBlur = GLES20.glGetUniformLocation(p, "u_oblur");
         uCaus = GLES20.glGetUniformLocation(p, "u_caus");
+        uTilt = GLES20.glGetUniformLocation(p, "u_tilt");
         uAmt = GLES20.glGetUniformLocation(p, "u_amt");
         uRipple = GLES20.glGetUniformLocation(p, "u_ripple");
         uTex = GLES20.glGetUniformLocation(p, "u_tex");

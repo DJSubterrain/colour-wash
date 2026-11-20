@@ -14,6 +14,10 @@ Settings are grouped into collapsible sections (tap a bar to open or close it): 
 - **Water ripple** – makes the pattern itself wobble like it is seen through moving water (works with every overlay).
 - **Energy** overlay – crackling blue-white filaments that glow.
 - **Smoke** overlay – soft billowing smoke that rolls and swirls like water.
+- **Live preview** at the top of the settings (resizable with its slider; 0 hides it).
+- **Tilt** (Motion section) – the colours and overlay shift a little as you tilt the phone, the overlay more, for a floating feel.
+- **Save battery** (More section) – lower the frame rate or pause when the battery is low or Android's Battery Saver is on.
+- **Share a look** (More section) – copy or send a short look code; the other person pastes it under *Use a look code*.
 - Export/import now includes all of the above, including your image.
 
 ## Settings

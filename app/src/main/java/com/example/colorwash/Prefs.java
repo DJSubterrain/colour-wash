@@ -171,6 +171,16 @@ final class Prefs {
     static final String KEY_AMT_ENERGY = "amt_energy";     // 0..100: how much the energy sparks
     static final int DEF_AMT = 50;
     static final int OVERLAY_WATER = 2, OVERLAY_SMOKE = 12, OVERLAY_ENERGY = 13;
+    static final String KEY_TILT = "tilt";                 // 0..100, 0 = off
+    static final String KEY_PREVIEW = "ui_preview";        // 0..100, size of the live preview (0 = hidden)
+    static final int DEF_PREVIEW = 35;
+    static final String KEY_BATT_MODE = "batt_mode";       // 0 off, 1 lower the frame rate, 2 pause
+    static final String KEY_BATT_LEVEL = "batt_level";     // percent at or below which to save battery
+    static final String KEY_BATT_FPS = "batt_fps";         // frame rate cap while saving
+    static final String KEY_BATT_SAVER = "batt_saver";     // 1 = also when Android's Battery Saver is on
+    static final int DEF_BATT_MODE = 0;
+    static final int DEF_BATT_LEVEL = 20;
+    static final int DEF_BATT_FPS = 10;
     static final String KEY_CAUSTIC = "overlay_caustic";   // 0..100, water light over any overlay
     static final String KEY_CUSTOM_VER = "custom_ver";     // changes whenever the user's tile image changes
     static final String KEY_CUSTOM_INVERT = "custom_invert";
@@ -423,6 +433,7 @@ final class Prefs {
         float overlayRot;      // radians
         float overlayBlur;     // 0..1
         float caustic;        // 0..1
+        float tilt;           // 0..1 how strongly the phone's tilt moves the layers
         float amount = 0.5f;   // the chosen overlay's own amount (smoke / water / energy), 0..1
         float ripple;         // 0..1
         long customVersion;
@@ -495,6 +506,7 @@ final class Prefs {
             amtPct = sp.getInt(KEY_AMT_ENERGY, DEF_AMT);
         }
         s.amount = clamp(amtPct, 0, 100) / 100f;
+        s.tilt = clamp(sp.getInt(KEY_TILT, 0), 0, 100) / 100f;
         s.caustic = clamp(sp.getInt(KEY_CAUSTIC, 0), 0, 100) / 100f;
         s.customVersion = sp.getLong(KEY_CUSTOM_VER, 0L);
         s.customInvert = sp.getInt(KEY_CUSTOM_INVERT, 0) == 1 ? 1f : 0f;
