@@ -183,6 +183,7 @@ final class Prefs {
     static final int DEF_BATT_FPS = 10;
     static final String KEY_RES = "resolution";            // 25..100 per cent of the screen's pixels that are drawn
     static final int DEF_RES = 100;
+    static final String KEY_RES_BLOCKED = "resolution_blocked";   // set when this Android version refuses a fixed wallpaper size
     static final int MIN_RES = 25;
     static final String KEY_CAUSTIC = "overlay_caustic";   // 0..100, water light over any overlay
     static final String KEY_CUSTOM_VER = "custom_ver";     // changes whenever the user's tile image changes

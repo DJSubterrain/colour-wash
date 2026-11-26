@@ -531,6 +531,9 @@ public class SettingsActivity extends Activity {
         // --- Picture resolution
         addHeading(morePage, getString(R.string.res_heading));
         addNote(morePage, getString(R.string.res_note));
+        if (prefs.getBoolean(Prefs.KEY_RES_BLOCKED, false)) {
+            addNote(morePage, getString(R.string.res_blocked));
+        }
         resHeading = addHeading(morePage, "");
         resBar = new NumSeekBar(this);
         ((NumSeekBar) resBar).offset = Prefs.MIN_RES;

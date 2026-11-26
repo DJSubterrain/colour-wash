@@ -73,3 +73,7 @@ Every GitHub build is signed with a fresh debug key, so a newer APK can't be ins
 | `BlendView.java` | The blend preview and palette thumbnails. |
 | `Prefs.java` | Setting keys, defaults, presets, the colour-count rules and saved palettes. |
 | `SettingsIO.java` | Export and import of the settings file. |
+
+## 1.6.5
+
+Fixed a crash on Android 17, which does not let a wallpaper change its picture size. The wallpaper now draws at full size there and the Picture resolution setting says so.

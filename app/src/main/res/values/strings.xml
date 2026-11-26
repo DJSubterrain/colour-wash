@@ -147,6 +147,7 @@
 
     <string name="res_heading">Picture resolution</string>
     <string name="res_note">How many of the screen’s pixels are drawn before the picture is stretched to fit. Lower means less work for the graphics chip and less battery, at the cost of a slightly softer picture. Smooth colour washes look the same at 50% or less; fine patterns (frosted glass, honeycomb) show it most. The performance test uses this setting.</string>
+    <string name="res_blocked">This version of Android does not let a wallpaper change its picture size, so the wallpaper is drawn at full size whatever this is set to.</string>
     <string name="res_value">Picture resolution: %1$d%%</string>
 
     <string name="crash_heading">Crash report</string>

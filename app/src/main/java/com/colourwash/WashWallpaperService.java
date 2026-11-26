@@ -67,7 +67,7 @@ public class WashWallpaperService extends WallpaperService {
         private void applyResolution() {
             int pct = Prefs.clamp(prefs.getInt(Prefs.KEY_RES, Prefs.DEF_RES), Prefs.MIN_RES, 100);
             SurfaceHolder holder = getSurfaceHolder();
-            if (pct >= 100) {
+            if (pct >= 100 || prefs.getBoolean(Prefs.KEY_RES_BLOCKED, false)) {
                 holder.setSizeFromLayout();
                 return;
             }
@@ -76,7 +76,14 @@ public class WashWallpaperService extends WallpaperService {
             wm.getDefaultDisplay().getRealMetrics(dm);
             int w = Math.max(64, Math.round(dm.widthPixels * pct / 100f));
             int h = Math.max(64, Math.round(dm.heightPixels * pct / 100f));
-            holder.setFixedSize(w, h);
+            try {
+                holder.setFixedSize(w, h);
+            } catch (UnsupportedOperationException e) {
+                // Newer Android versions (17 and up) only let a wallpaper size itself from its layout.
+                // Remember that, draw at full size, and let the settings page say so.
+                prefs.edit().putBoolean(Prefs.KEY_RES_BLOCKED, true).apply();
+                holder.setSizeFromLayout();
+            }
         }
 
         /** The motion sensor only runs while the wallpaper is visible and tilt is switched on. */
