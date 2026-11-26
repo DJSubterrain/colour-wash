@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -24,7 +26,28 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
 
+      - name: Name the APK after the version
+        id: ver
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Colour_Wash_${VERSION}.apk"
+          echo "name=Colour_Wash_${VERSION}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ColourWash-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ${{ steps.ver.outputs.name }}
+          path: dist/${{ steps.ver.outputs.name }}.apk
+
+      # also keep the newest APK on a one-commit branch, so it can be fetched with git
+      - name: Keep the APK on the builds branch
+        run: |
+          mkdir -p /tmp/apk && cp dist/*.apk /tmp/apk/
+          git config user.name "build"
+          git config user.email "build@users.noreply.github.com"
+          git checkout --orphan builds-tmp
+          git rm -rf . -q
+          cp /tmp/apk/*.apk .
+          git add ./*.apk
+          git commit -q -m "APK ${{ steps.ver.outputs.name }}"
+          git push -f origin builds-tmp:builds
