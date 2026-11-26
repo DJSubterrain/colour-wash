@@ -7,6 +7,12 @@ import android.view.SurfaceHolder;
 public class WashWallpaperService extends WallpaperService {
 
     @Override
+    public void onCreate() {
+        super.onCreate();
+        CrashLog.install(this);
+    }
+
+    @Override
     public Engine onCreateEngine() {
         return new WashEngine();
     }

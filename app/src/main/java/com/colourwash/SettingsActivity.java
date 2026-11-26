@@ -152,6 +152,7 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashLog.install(this);
         prefs = Prefs.get(this);
 
         LinearLayout outer = new LinearLayout(this);
@@ -621,6 +622,13 @@ public class SettingsActivity extends Activity {
         perfBtn.setOnClickListener(v -> startPerformanceTest());
         morePage.addView(perfBtn, matchWrap());
 
+        addHeading(morePage, getString(R.string.crash_heading));
+        addNote(morePage, getString(R.string.crash_note));
+        Button crashBtn = new Button(this);
+        crashBtn.setText(R.string.crash_share);
+        crashBtn.setOnClickListener(v -> shareCrash());
+        morePage.addView(crashBtn, matchWrap());
+
         addHeading(morePage, getString(R.string.about_heading));
         String versionName = "?";
         try {
@@ -1086,6 +1094,22 @@ public class SettingsActivity extends Activity {
 
     private String lookText() throws JSONException {
         return getString(R.string.share_message, LookCode.make(this, prefs));
+    }
+
+    private void shareCrash() {
+        String report = CrashLog.read(this);
+        if (report == null) {
+            Toast.makeText(this, R.string.crash_none, Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, report);
+            startActivity(Intent.createChooser(send, getString(R.string.crash_share)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, getString(R.string.export_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+        }
     }
 
     private void shareLook() {
