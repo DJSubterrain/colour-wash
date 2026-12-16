@@ -10,6 +10,11 @@ metadata:
     - webgl
     - colour
 parameters:
+  - name: helpers
+    default: null
+    description: "The Colour Wash helpers to follow live (true, or the start of their entity IDs, such as colour_wash for input_text.colour_wash_colours). They override everything else, so the background changes as soon as a helper does."
+    type: string
+    behavior: environment
   - name: lookCode
     default: null
     description: "A look code from the Colour Wash app (Share a look > Copy look code), starting CW1:. Sets every setting below to match your phone; any setting given here overrides it."
@@ -719,10 +724,16 @@ template: |
   </script>
   <script>
   (async function () {
-    // Colour Wash, the Android live wallpaper, running the same shader. A look code from the app
-    // (Share a look > Copy look code, "CW1:...") sets everything; single settings below override it.
+    // Colour Wash, the Android live wallpaper, running the same shader.
+    // Settings come from, in order of priority: the Colour Wash helpers in Home Assistant (when "helpers" names them,
+    // read live, so the background changes as soon as a helper does), single settings given here, a look code from the
+    // app (Share a look > Copy look code, "CW1:..."), then the app's defaults.
     const env = window.env || {};
     const TAU = Math.PI * 2;
+    const DIRECTIONS = ["Horizontal – left to right", "Horizontal – right to left", "Vertical – bottom to top",
+      "Vertical – top to bottom", "Diagonal – towards top right", "Diagonal – towards bottom left",
+      "Diagonal – towards bottom right", "Diagonal – towards top left", "Circular – clockwise",
+      "Circular – counter-clockwise", "Radial – inside out", "Radial – outside in"];
 
     async function decodeLook(code) {
       const m = /CW1:[A-Za-z0-9_-]+/.exec(code || "");
@@ -733,122 +744,154 @@ template: |
       const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
       return JSON.parse(await new Response(stream).text());
     }
-
     let look = {};
     try { look = await decodeLook(env.lookCode); } catch (e) { console.warn("Colour Wash: look code not readable", e); }
-    const pick = (name, lookName, def) =>
-      env[name] !== undefined && env[name] !== null && env[name] !== "" ? env[name]
-        : (look[lookName] !== undefined ? look[lookName] : def);
 
+    const has = v => v !== undefined && v !== null && v !== "";
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v)));
-    const hex = h => { const n = parseInt(String(h).replace("#", ""), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+    const hex = h => { const n = parseInt(String(h).trim().replace("#", ""), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
     const mixc = (a, b) => [0, 1, 2].map(i => (a[i] + b[i] + 1) >> 1);
-
-    // colours: the six slots (top left, top middle, top right, bottom right, bottom middle, bottom left);
-    // with fewer colours the unused slots are blends of their neighbours, as in the app
+    // the six slots: 0 top left, 1 top middle, 2 top right, 3 bottom right, 4 bottom middle, 5 bottom left.
+    // A list of colours is given corners first (top left, top right, bottom right, bottom left), then bottom middle, top middle.
     const DEFAULTS = ["#E2F200", "#DE8D7D", "#D928F9", "#077CEA", "#6AB6DC", "#CDEFCE"];
-    const ACTIVE = { 2: [0, 3], 3: [0, 2, 3], 4: [0, 2, 3, 5], 5: [0, 2, 3, 4, 5], 6: [0, 1, 2, 3, 4, 5] };
-    let six, count;
-    if (Array.isArray(env.colours) && env.colours.length >= 2) {
-      // given in reading order: the corners first (top left, top right, bottom right, bottom left), then the middles
-      count = Math.min(6, env.colours.length);
-      six = DEFAULTS.map(hex);
-      ACTIVE[count].forEach((slot, i) => { six[slot] = hex(env.colours[i]); });
-    } else {
-      six = (Array.isArray(look.colours) ? look.colours : DEFAULTS).map(hex);
-      while (six.length < 6) six.push(hex(DEFAULTS[six.length]));
-      count = clamp(look.colourCount ?? 4, 2, 6) | 0;
+    const ORDER = { 2: [0, 3], 3: [0, 2, 3], 4: [0, 2, 3, 5], 5: [0, 2, 3, 5, 4], 6: [0, 2, 3, 5, 4, 1] };
+    function slotsFromList(list) {
+      const count = Math.max(2, Math.min(6, list.length));
+      const six = DEFAULTS.map(hex);
+      ORDER[count].forEach((slot, i) => { six[slot] = hex(list[i]); });
+      return fill(six, count);
     }
-    if (count === 2) { six[2] = mixc(six[0], six[3]); six[5] = six[2]; six[1] = mixc(six[0], six[2]); six[4] = mixc(six[5], six[3]); }
-    else if (count === 3) { six[5] = mixc(six[0], six[3]); six[1] = mixc(six[0], six[2]); six[4] = mixc(six[3], six[5]); }
-    else if (count === 4) { six[1] = mixc(six[0], six[2]); six[4] = mixc(six[3], six[5]); }
-    else if (count === 5) { six[1] = mixc(six[0], six[2]); }
+    function fill(six, count) {   // unused slots are blends of their neighbours, as in the app
+      if (count === 2) { six[2] = mixc(six[0], six[3]); six[5] = six[2]; six[1] = mixc(six[0], six[2]); six[4] = mixc(six[5], six[3]); }
+      else if (count === 3) { six[5] = mixc(six[0], six[3]); six[1] = mixc(six[0], six[2]); six[4] = mixc(six[3], six[5]); }
+      else if (count === 4) { six[1] = mixc(six[0], six[2]); six[4] = mixc(six[3], six[5]); }
+      else if (count === 5) { six[1] = mixc(six[0], six[2]); }
+      return six;
+    }
 
-    const MODE = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5];
-    const SIGN = [1, -1, 1, -1, 1, -1, 1, -1, -1, 1, 1, -1];
-    const d = clamp(pick("direction", "direction", 0), 0, 11) | 0;
-    const sign = SIGN[d];
-    let kind = 0, dir = [0, 0];
-    switch (MODE[d]) {
-      case 0: dir = [sign, 0]; break;
-      case 1: dir = [0, sign]; break;
-      case 2: dir = [sign, sign]; break;
-      case 3: dir = [sign, -sign]; break;
-      case 4: kind = 1; break;
-      default: kind = 2;
+    // the Colour Wash helpers, read from the Home Assistant page this background sits behind
+    const prefix = has(env.helpers) ? String(env.helpers === true ? "colour_wash" : env.helpers) : null;
+    function helperValues() {
+      if (!prefix) return {};
+      let states;
+      try { states = window.parent.document.querySelector("home-assistant")?.hass?.states; } catch (e) { return {}; }
+      if (!states) return {};
+      const st = id => { const s = states[id]; return s && s.state !== "unknown" && s.state !== "unavailable" ? s.state : null; };
+      const out = {};
+      const cols = st("input_text." + prefix + "_colours");
+      if (cols) { const list = cols.split(",").filter(c => /^\s*#?[0-9a-fA-F]{6}\s*$/.test(c)); if (list.length >= 2) out.colours = list; }
+      const dir = st("input_select." + prefix + "_direction");
+      if (dir && DIRECTIONS.indexOf(dir) >= 0) out.direction = DIRECTIONS.indexOf(dir);
+      for (const [key, name] of [["speed", "speed"], ["detail", "detail"], ["waviness", "waviness"]]) {
+        const v = st("input_number." + prefix + "_" + name);
+        if (v !== null && !isNaN(parseFloat(v))) out[key] = parseFloat(v);
+      }
+      const smoke = st("input_number." + prefix + "_smoke");
+      if (smoke !== null && !isNaN(parseFloat(smoke))) {
+        out.overlay = parseFloat(smoke) > 0 ? 12 : 0;
+        out.overlayAmount = parseFloat(smoke);
+      }
+      const so = st("input_number." + prefix + "_smoke_opacity");
+      if (so !== null && !isNaN(parseFloat(so))) out.overlayOpacity = parseFloat(so);
+      return out;
     }
-    const cps = clamp(pick("speed", "speed", 20), 0, 100) / 100 * 0.2;
-    const scale = 0.5 + clamp(pick("detail", "detail", 20), 0, 100) * 0.025;
-    const warp = clamp(pick("waviness", "waviness", 40), 0, 100) / 100;
-    const fps = clamp(pick("frameRate", "frameRate", 30), 5, 60);
-    let overlay = clamp(pick("overlay", "overlay", 0), 0, 13) | 0;
-    if (overlay !== 12) overlay = 0;                 // only smoke is offered on the dashboard
-    const oAlpha = clamp(pick("overlayOpacity", "overlayOpacity", 45), 0, 100) / 100;
-    const oDens = 36 * Math.pow(0.08, clamp(pick("overlayZoom", "overlayZoom", 40), 0, 100) / 100);
-    const oRot = clamp(pick("overlayRotation", "overlayRotation", 0), 0, 360) * Math.PI / 180;
-    const oBlur = clamp(pick("overlayBlur", "overlayBlur", 0), 0, 100) / 100;
-    const amtKey = overlay === 12 ? "smokeThickness" : overlay === 2 ? "waterWaves" : overlay === 13 ? "energySparking" : null;
-    const amount = clamp(env.overlayAmount ?? (amtKey && look[amtKey] !== undefined ? look[amtKey] : 50), 0, 100) / 100;
-    const caustic = clamp(pick("waterLight", "overlayWaterLight", 0), 0, 100) / 100;
-    const ripple = clamp(pick("ripple", "overlayRipple", 0), 0, 100) / 100;
-    const crossX = clamp(pick("blendCentreX", "blendCentreX", 0.5), 0.1, 0.9);
-    const crossY = clamp(pick("blendCentreY", "blendCentreY", 0.5), 0.1, 0.9);
-    const vig = look.vignette || {};
-    const vigC = hex(env.vignetteColour || vig.colour || "#000000").map(v => v / 255);
-    const vigA = clamp(env.vignetteOpacity ?? vig.opacity ?? 0, 0, 100) / 100;
-    const vigS = 0.05 + 0.95 * clamp(env.vignetteSize ?? vig.fadeDistance ?? 50, 0, 100) / 100;
+
+    function settings() {
+      const h = helperValues();
+      const pick = (name, lookName, def) => has(h[name]) ? h[name] : has(env[name]) ? env[name] : (look[lookName] !== undefined ? look[lookName] : def);
+      const s = {};
+      if (Array.isArray(h.colours)) s.six = slotsFromList(h.colours);
+      else if (Array.isArray(env.colours) && env.colours.length >= 2) s.six = slotsFromList(env.colours);
+      else {
+        const six = (Array.isArray(look.colours) ? look.colours : DEFAULTS).map(hex);
+        while (six.length < 6) six.push(hex(DEFAULTS[six.length]));
+        s.six = fill(six, clamp(look.colourCount ?? 4, 2, 6) | 0);
+      }
+      const MODE = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5], SIGN = [1, -1, 1, -1, 1, -1, 1, -1, -1, 1, 1, -1];
+      const d = clamp(pick("direction", "direction", 0), 0, 11) | 0;
+      s.sign = SIGN[d]; s.kind = 0; s.dir = [0, 0];
+      switch (MODE[d]) {
+        case 0: s.dir = [s.sign, 0]; break;
+        case 1: s.dir = [0, s.sign]; break;
+        case 2: s.dir = [s.sign, s.sign]; break;
+        case 3: s.dir = [s.sign, -s.sign]; break;
+        case 4: s.kind = 1; break;
+        default: s.kind = 2;
+      }
+      s.cps = clamp(pick("speed", "speed", 20), 0, 100) / 100 * 0.2;
+      s.scale = 0.5 + clamp(pick("detail", "detail", 20), 0, 100) * 0.025;
+      s.warp = clamp(pick("waviness", "waviness", 40), 0, 100) / 100;
+      s.fps = clamp(pick("frameRate", "frameRate", 30), 5, 60);
+      s.overlay = (clamp(pick("overlay", "overlay", 0), 0, 13) | 0) === 12 ? 12 : 0;   // only smoke is offered here
+      s.oAlpha = clamp(pick("overlayOpacity", "overlayOpacity", 45), 0, 100) / 100;
+      s.oDens = 36 * Math.pow(0.08, clamp(pick("overlayZoom", "overlayZoom", 40), 0, 100) / 100);
+      s.oRot = clamp(pick("overlayRotation", "overlayRotation", 0), 0, 360) * Math.PI / 180;
+      s.oBlur = clamp(pick("overlayBlur", "overlayBlur", 0), 0, 100) / 100;
+      s.amount = clamp(pick("overlayAmount", "smokeThickness", 50), 0, 100) / 100;
+      s.caustic = clamp(pick("waterLight", "overlayWaterLight", 0), 0, 100) / 100;
+      s.ripple = clamp(pick("ripple", "overlayRipple", 0), 0, 100) / 100;
+      s.crossX = clamp(pick("blendCentreX", "blendCentreX", 0.5), 0.1, 0.9);
+      s.crossY = clamp(pick("blendCentreY", "blendCentreY", 0.5), 0.1, 0.9);
+      const vig = look.vignette || {};
+      s.vigC = hex(env.vignetteColour || vig.colour || "#000000").map(v => v / 255);
+      s.vigA = clamp(env.vignetteOpacity ?? vig.opacity ?? 0, 0, 100) / 100;
+      s.vigS = 0.05 + 0.95 * clamp(env.vignetteSize ?? vig.fadeDistance ?? 50, 0, 100) / 100;
+      return s;
+    }
     const fade = look.fade || {};
 
     // ---- WebGL (the shader is OpenGL ES 2.0, which is what WebGL 1 runs) ----
     const canvas = document.getElementById("c");
-    const gl = canvas.getContext("webgl", { antialias: false, alpha: false })
-      || canvas.getContext("experimental-webgl");
-    if (!gl) { document.body.style.background = "rgb(" + six[0].join(",") + ")"; return; }
+    const gl = canvas.getContext("webgl", { antialias: false, alpha: false }) || canvas.getContext("experimental-webgl");
+    let S = settings();
+    if (!gl) { document.body.style.background = "rgb(" + S.six[0].join(",") + ")"; return; }
     function shader(type, src) {
-      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error("Colour Wash:", gl.getShaderInfoLog(s));
-      return s;
+      const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error("Colour Wash:", gl.getShaderInfoLog(sh));
+      return sh;
     }
     const prog = gl.createProgram();
     gl.attachShader(prog, shader(gl.VERTEX_SHADER, "attribute vec2 a_pos;\nvoid main() { gl_Position = vec4(a_pos, 0.0, 1.0); }\n"));
     gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, document.getElementById("frag").textContent));
     gl.linkProgram(prog);
     gl.useProgram(prog);
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const aPos = gl.getAttribLocation(prog, "a_pos");
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-    const tex = gl.createTexture();                  // an empty tile for the "own image" slot
-    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());   // an empty tile for the app's "own image" slot
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
     const U = n => gl.getUniformLocation(prog, n);
     const f1 = (n, v) => gl.uniform1f(U(n), v), f2 = (n, a, b) => gl.uniform2f(U(n), a, b);
     const f3 = (n, c) => gl.uniform3f(U(n), c[0], c[1], c[2]);
-    six.forEach((c, i) => f3("u_c" + i, c.map(v => v / 255)));
-    f1("u_kind", kind); f2("u_dir", dir[0], dir[1]); f1("u_sign", sign); f1("u_scale", scale); f1("u_warp", warp);
-    f1("u_overlay", overlay); f1("u_oalpha", oAlpha); f1("u_odens", oDens); f1("u_orot", oRot); f1("u_oblur", oBlur);
-    f1("u_ripple", ripple); f1("u_amt", amount); f2("u_tilt", 0, 0); f1("u_caus", caustic);
-    f1("u_cinvert", 0); f1("u_cwhite", 0); gl.uniform1i(U("u_tex"), 0);
-    f2("u_cross", crossX, crossY); f3("u_vigC", vigC); f1("u_vigA", vigA); f1("u_vigS", vigS);
+    gl.uniform1i(U("u_tex"), 0); f2("u_tilt", 0, 0); f1("u_cinvert", 0); f1("u_cwhite", 0);
+
+    function apply(s) {
+      s.six.forEach((c, i) => f3("u_c" + i, c.map(v => v / 255)));
+      f1("u_kind", s.kind); f2("u_dir", s.dir[0], s.dir[1]); f1("u_sign", s.sign); f1("u_scale", s.scale); f1("u_warp", s.warp);
+      f1("u_overlay", s.overlay); f1("u_oalpha", s.oAlpha); f1("u_odens", s.oDens); f1("u_orot", s.oRot); f1("u_oblur", s.oBlur);
+      f1("u_ripple", s.ripple); f1("u_amt", s.amount); f1("u_caus", s.caustic);
+      f2("u_cross", s.crossX, s.crossY); f3("u_vigC", s.vigC); f1("u_vigA", s.vigA); f1("u_vigS", s.vigS);
+      fadeUniforms(w / h);
+    }
 
     // the fade line (FadeLine.java): the overlay shows on one side of a line and fades out across it
     function fadeUniforms(aspect) {
-      if (!fade.on || overlay === 0) { f1("u_fadeOn", 0); return; }
+      if (!fade.on || S.overlay === 0 || !isFinite(aspect)) { f1("u_fadeOn", 0); return; }
       const ax = fade.lineStartX * aspect, ay = 1 - fade.lineStartY;
       const dx = fade.lineEndX * aspect - ax, dy = (1 - fade.lineEndY) - ay, len = Math.hypot(dx, dy);
       if (len < 0.02) { f1("u_fadeOn", 0); return; }
-      const tx = dx / len, ty = dy / len, s = fade.swapSides ? -1 : 1, nx = -ty * s, ny = tx * s;
+      const tx = dx / len, ty = dy / len, sg = fade.swapSides ? -1 : 1, nx = -ty * sg, ny = tx * sg;
       const px = (fade.pullPointX ?? (fade.lineStartX + fade.lineEndX) / 2) * aspect - ax;
       const py = (1 - (fade.pullPointY ?? (fade.lineStartY + fade.lineEndY) / 2)) - ay;
-      const h = px * nx + py * ny, soft = clamp(fade.softness ?? 50, 0, 100) / 100;
+      const hh = px * nx + py * ny, soft = clamp(fade.softness ?? 50, 0, 100) / 100;
       f1("u_fadeOn", 1); f2("u_fA", ax, ay); f2("u_fT", tx, ty); f2("u_fN", nx, ny);
-      f1("u_fW", 0.004 + 0.6 * soft * soft); f1("u_fShift", clamp(fade.gravity ?? 60, 0, 100) / 100 * h);
-      f1("u_fTP", px * tx + py * ty); f1("u_fSig", 0.2 + 0.6 * Math.abs(h));
+      f1("u_fW", 0.004 + 0.6 * soft * soft); f1("u_fShift", clamp(fade.gravity ?? 60, 0, 100) / 100 * hh);
+      f1("u_fTP", px * tx + py * ty); f1("u_fSig", 0.2 + 0.6 * Math.abs(hh));
     }
 
-    let w = 0, h = 0;
+    let w = 1, h = 1;
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);   // a soft blend needs no more pixels than this
       w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
@@ -860,17 +903,26 @@ template: |
     }
     window.addEventListener("resize", resize);
     resize();
+    apply(S);
+
+    // follow the helpers: check a few times a second, and apply only when something changed
+    if (prefix) {
+      let sig = JSON.stringify(helperValues());
+      setInterval(() => {
+        const now = JSON.stringify(helperValues());
+        if (now !== sig) { sig = now; S = settings(); apply(S); }
+      }, 300);
+    }
 
     // the same clocks as the phone; each loops, so they never lose precision
     let phase = 0, wtime = 0, otime = 0, last = 0;
-    const frameMs = 1000 / fps;
     function frame(now) {
       requestAnimationFrame(frame);
-      if (last && now - last < frameMs - 1) return;
+      if (last && now - last < 1000 / S.fps - 1) return;
       const dt = last ? Math.min(0.5, (now - last) / 1000) : 0;
       last = now;
-      phase = (phase + dt * cps) % 1;
-      wtime = (wtime + dt * cps * 6) % TAU;
+      phase = (phase + dt * S.cps) % 1;
+      wtime = (wtime + dt * S.cps * 6) % TAU;
       otime = (otime + dt * 0.45) % TAU;
       f1("u_phase", phase); f1("u_wtime", wtime); f1("u_otime", otime);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

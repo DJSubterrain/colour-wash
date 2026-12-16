@@ -9,6 +9,13 @@
       "source": "https://github.com/DJSubterrain/colour-wash",
       "parameters": [
         {
+          "name": "helpers",
+          "default": null,
+          "description": "The Colour Wash helpers to follow live (true, or the start of their entity IDs, such as colour_wash). They override everything else.",
+          "type": "string",
+          "behavior": "environment"
+        },
+        {
           "name": "lookCode",
           "default": null,
           "description": "A look code from the Colour Wash app (Share a look > Copy look code), starting CW1:. Sets every setting below to match your phone; any setting given here overrides it.",
