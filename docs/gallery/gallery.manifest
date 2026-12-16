@@ -1,0 +1,155 @@
+{
+  "packages": [
+    {
+      "id": "animation.1001.colour-wash",
+      "version": "v1",
+      "name": "Colour Wash",
+      "description": "Flowing four-colour wash, the Colour Wash live wallpaper for Android",
+      "author": "DJSubterrain",
+      "source": "https://github.com/DJSubterrain/colour-wash",
+      "parameters": [
+        {
+          "name": "lookCode",
+          "default": null,
+          "description": "A look code from the Colour Wash app (More settings > Share this look), starting CW1:. Sets every setting below to match your phone; any setting given here overrides it.",
+          "type": "string",
+          "behavior": "environment"
+        },
+        {
+          "name": "colours",
+          "default": null,
+          "description": "2 to 6 colours (#RRGGBB): the corners first (top left, top right, bottom right, bottom left), then the top and bottom middles. Default: the app's four corner colours.",
+          "type": "array",
+          "behavior": "environment"
+        },
+        {
+          "name": "direction",
+          "default": null,
+          "description": "0 left to right, 1 right to left, 2 bottom to top, 3 top to bottom, 4 towards top right, 5 towards bottom left, 6 towards bottom right, 7 towards top left, 8 circular clockwise, 9 circular counter-clockwise, 10 radial inside out, 11 radial outside in. Default 0.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "speed",
+          "default": null,
+          "description": "0 (still) to 100. Default 20.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "detail",
+          "default": null,
+          "description": "0 to 100: how many repeats of the blend fit on screen (20 = exactly once). Default 20.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "waviness",
+          "default": null,
+          "description": "0 to 100: how much the blend bends and swirls. Default 40.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "frameRate",
+          "default": null,
+          "description": "5 to 60 frames a second. Default 30.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "overlay",
+          "default": null,
+          "description": "0 none, 1 frosted glass, 2 water, 3 Christmas trees, 4 pumpkins, 5 snowflakes, 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin diamonds, 12 smoke, 13 energy. Default 0.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "overlayOpacity",
+          "default": null,
+          "description": "0 to 100. Default 45.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "overlayZoom",
+          "default": null,
+          "description": "0 (36 pieces down the screen) to 100 (about 3). Default 40.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "overlayRotation",
+          "default": null,
+          "description": "0 to 360 degrees. Default 0.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "overlayBlur",
+          "default": null,
+          "description": "0 to 100. Default 0.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "overlayAmount",
+          "default": null,
+          "description": "Smoke thickness, water waves or energy sparking, 0 to 100. Default 50.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "waterLight",
+          "default": null,
+          "description": "Water light (caustics) over the overlay, 0 to 100. Default 0.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "ripple",
+          "default": null,
+          "description": "How much the pattern ripples as if seen through water, 0 to 100. Default 0.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "blendCentreX",
+          "default": null,
+          "description": "Where the middle of the blend sits across the screen, 0.1 to 0.9. Default 0.5.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "blendCentreY",
+          "default": null,
+          "description": "Where the middle of the blend sits down the screen, 0.1 to 0.9. Default 0.5.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "vignetteColour",
+          "default": null,
+          "description": "Colour the edges fade to. Default #000000.",
+          "type": "string",
+          "behavior": "environment"
+        },
+        {
+          "name": "vignetteOpacity",
+          "default": null,
+          "description": "0 (off) to 100. Default 0.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "vignetteSize",
+          "default": null,
+          "description": "How far in the edge fade reaches, 0 to 100. Default 50.",
+          "type": "number",
+          "behavior": "environment"
+        }
+      ]
+    }
+  ],
+  "common": {}
+}
