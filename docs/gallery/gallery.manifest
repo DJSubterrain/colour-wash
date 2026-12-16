@@ -11,7 +11,7 @@
         {
           "name": "lookCode",
           "default": null,
-          "description": "A look code from the Colour Wash app (More settings > Share this look), starting CW1:. Sets every setting below to match your phone; any setting given here overrides it.",
+          "description": "A look code from the Colour Wash app (Share a look > Copy look code), starting CW1:. Sets every setting below to match your phone; any setting given here overrides it.",
           "type": "string",
           "behavior": "environment"
         },
