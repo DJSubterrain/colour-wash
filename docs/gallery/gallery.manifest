@@ -154,6 +154,34 @@
           "description": "How far in the edge fade reaches, 0 to 100. Default 50.",
           "type": "number",
           "behavior": "environment"
+        },
+        {
+          "name": "smokeFade",
+          "default": null,
+          "description": "Where the smoke shows: Everywhere, Along the bottom, Along the top, Down the left, Down the right, Bottom left corner, Bottom right corner, Top left corner, Top right corner, or Drawn line (uses smokeLine).",
+          "type": "string",
+          "behavior": "environment"
+        },
+        {
+          "name": "smokeReach",
+          "default": null,
+          "description": "How far in from that side the smoke comes, 0 to 100. Default 50.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "smokeSoftness",
+          "default": null,
+          "description": "How gently the smoke fades out, 0 to 100. Default 60.",
+          "type": "number",
+          "behavior": "environment"
+        },
+        {
+          "name": "smokeLine",
+          "default": null,
+          "description": "A drawn line: ax,ay,bx,by,px,py,bend,swap (screen positions 0 to 1 with y down, the pull point that bends it, bend 0 to 100, swap 0 or 1).",
+          "type": "string",
+          "behavior": "environment"
         }
       ]
     }

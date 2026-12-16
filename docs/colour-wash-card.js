@@ -1,6 +1,7 @@
 // Colour Wash card: the settings of the Colour Wash background, as in the Android app's settings screen.
 // It writes the Colour Wash helpers (input_text.colour_wash_colours, input_select.colour_wash_direction,
-// input_number.colour_wash_speed / _detail / _waviness / _smoke / _smoke_opacity); the background follows them live.
+// input_number.colour_wash_speed / _detail / _waviness / _smoke / _smoke_opacity / _smoke_reach / _smoke_softness,
+// input_select.colour_wash_smoke_fade, input_text.colour_wash_smoke_line); the background follows them live.
 // Card options: prefix (default "colour_wash"), title (default "Colour Wash").
 
 const CW_DIRECTIONS = ["Horizontal \u2013 left to right", "Horizontal \u2013 right to left", "Vertical \u2013 bottom to top",
@@ -19,12 +20,17 @@ const CW_PRESETS = [
   { name: "Forest", colours: ["#1B4332", "#95D5B2", "#D8F3DC", "#40916C"] },
 ];
 const CW_SLIDERS = [
-  ["speed", "Speed", "Far left stops the wash"],
-  ["detail", "Detail", "How many times the blend repeats across the screen"],
-  ["waviness", "Waviness", "How much the blend bends and swirls"],
-  ["smoke", "Smoke", "0 is off"],
-  ["smoke_opacity", "Smoke opacity", ""],
+  ["speed", "Speed", "Far left stops the wash", "sliders"],
+  ["detail", "Detail", "How many times the blend repeats across the screen", "sliders"],
+  ["waviness", "Waviness", "How much the blend bends and swirls", "sliders"],
+  ["smoke", "Smoke", "0 is off", "smoke"],
+  ["smoke_opacity", "Opacity", "", "smoke"],
+  ["smoke_reach", "Reach", "How far in from that side the smoke comes", "reach"],
+  ["smoke_softness", "Softness", "How gently the smoke fades out", "soft"],
 ];
+const CW_WHERE = ["Everywhere", "Along the bottom", "Along the top", "Down the left", "Down the right",
+  "Bottom left corner", "Bottom right corner", "Top left corner", "Top right corner", "Drawn line"];
+const CW_DEFAULT_LINE = [0.15, 0.6, 0.85, 0.6, 0.5, 0.6, 60, 1];
 
 class ColourWashCard extends HTMLElement {
   setConfig(config) {
@@ -107,6 +113,10 @@ class ColourWashCard extends HTMLElement {
         .msg { font-size: 0.85em; margin-top: 6px; min-height: 1.2em; }
         .warn { color: var(--error-color); }
         .code { display: flex; gap: 8px; }
+        .box { position: relative; margin-top: 8px; touch-action: none; cursor: crosshair; }
+        .box canvas { border-radius: 12px; border: 1px solid var(--divider-color); }
+        .box canvas { display: block; }
+        .hint { font-size: 0.8em; color: var(--secondary-text-color); margin: 4px 0 8px; }
       </style>
       <ha-card>
         <h2>${this._config.title}</h2>
@@ -124,6 +134,21 @@ class ColourWashCard extends HTMLElement {
         <select id="direction">${CW_DIRECTIONS.map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select>
         <h3>Movement</h3>
         <div id="sliders"></div>
+        <h3>Smoke</h3>
+        <div id="smoke"></div>
+        <div id="whereRow">
+          <select id="where">${CW_WHERE.map(w => `<option>${w}</option>`).join("")}</select>
+          <div id="reach"></div>
+          <div id="drawn" hidden>
+            <div class="box" id="box"><canvas id="pad"></canvas></div>
+            <div class="hint">Drag across the box to draw where the smoke fades. Drag the round ends to move the line,
+              and the diamond to bend it. The smoke stays on the shaded side.</div>
+            <div class="slider"><label for="bend">Bend</label><input type="range" min="0" max="100" step="1" id="bend">
+              <span class="v" id="v_bend"></span></div>
+            <button id="swap">Swap side</button>
+          </div>
+          <div id="soft"></div>
+        </div>
         <h3>Look code from the app</h3>
         <div class="code">
           <input type="text" id="code" placeholder="Paste a look code (starts with CW1:)">
@@ -154,8 +179,8 @@ class ColourWashCard extends HTMLElement {
     root.getElementById("direction").addEventListener("change", e => {
       this._call("input_select", "select_option", "direction", { option: CW_DIRECTIONS[+e.target.value] });
     });
-    const sliders = root.getElementById("sliders");
-    CW_SLIDERS.forEach(([name, label, note]) => {
+    CW_SLIDERS.forEach(([name, label, note, where]) => {
+      const sliders = root.getElementById(where);
       const div = document.createElement("div");
       div.className = "slider";
       div.innerHTML = `<label for="s_${name}">${label}</label><input type="range" min="0" max="100" step="1" id="s_${name}">
@@ -164,9 +189,25 @@ class ColourWashCard extends HTMLElement {
       const input = div.querySelector("input");
       input.addEventListener("input", () => {
         root.getElementById("v_" + name).textContent = input.value;
+        if (name === "smoke_softness" || name === "smoke_opacity") this._drawPad();
         this._later(name, () => this._call("input_number", "set_value", name, { value: +input.value }));
       });
     });
+    root.getElementById("where").addEventListener("change", e => {
+      this._call("input_select", "select_option", "smoke_fade", { option: e.target.value });
+    });
+    root.getElementById("bend").addEventListener("input", e => {
+      root.getElementById("v_bend").textContent = e.target.value;
+      this._line[6] = +e.target.value;
+      this._drawPad();
+      this._later("line", () => this._saveLine());
+    });
+    root.getElementById("swap").addEventListener("click", () => {
+      this._line[7] = this._line[7] ? 0 : 1;
+      this._drawPad();
+      this._saveLine();
+    });
+    this._setupPad();
     root.getElementById("use").addEventListener("click", () => this._useCode());
     root.getElementById("code").addEventListener("keydown", e => { if (e.key === "Enter") this._useCode(); });
   }
@@ -213,7 +254,193 @@ class ColourWashCard extends HTMLElement {
       }
     });
     const smokeOff = +root.getElementById("s_smoke").value === 0;
+    root.getElementById("whereRow").style.opacity = smokeOff ? "0.45" : "1";
     root.getElementById("s_smoke_opacity").disabled = smokeOff;
+    const where = this._state("input_select", "smoke_fade") || "Everywhere";
+    const whereSel = root.getElementById("where");
+    if (root.activeElement !== whereSel) whereSel.value = where;
+    const edge = where !== "Everywhere" && where !== "Drawn line";
+    root.getElementById("reach").hidden = !edge;
+    root.getElementById("soft").hidden = where === "Everywhere";
+    root.getElementById("drawn").hidden = where !== "Drawn line";
+    if (!this._dragging && !this._timers.line) {
+      const v = (this._state("input_text", "smoke_line") || "").split(",").map(Number);
+      this._line = v.length >= 8 && v.every(n => isFinite(n)) ? v.slice(0, 8) : CW_DEFAULT_LINE.slice();
+      root.getElementById("bend").value = this._line[6];
+      root.getElementById("v_bend").textContent = Math.round(this._line[6]);
+    }
+    if (where === "Drawn line") this._drawPad();
+  }
+
+  // ---- the drawing box: the screen in miniature, with the smoke's line on it ----
+  _aspect() {
+    return Math.max(0.5, Math.min(2.4, (window.innerWidth || 16) / (window.innerHeight || 9)));
+  }
+
+  _setupPad() {
+    const box = this.shadowRoot.getElementById("box");
+    const pad = this.shadowRoot.getElementById("pad");
+    const pos = e => {
+      const r = pad.getBoundingClientRect();
+      return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))];
+    };
+    box.addEventListener("pointerdown", e => {
+      const [x, y] = pos(e);
+      const r = pad.getBoundingClientRect();
+      const near = (px, py) => Math.hypot((px - x) * r.width, (py - y) * r.height) < 16;
+      const L = this._line;
+      const pull = this._pullPoint();
+      this._dragging = near(L[0], L[1]) ? "a" : near(L[2], L[3]) ? "b" : near(pull[0], pull[1]) ? "p" : "new";
+      if (this._dragging === "new") {
+        L[0] = L[2] = x; L[1] = L[3] = y;
+        L[4] = x; L[5] = y;
+      }
+      box.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    box.addEventListener("pointermove", e => {
+      if (!this._dragging) return;
+      const [x, y] = pos(e);
+      const L = this._line;
+      if (this._dragging === "a") { L[0] = x; L[1] = y; }
+      else if (this._dragging === "b" || this._dragging === "new") { L[2] = x; L[3] = y; }
+      else if (this._dragging === "p") { L[4] = x; L[5] = y; }
+      if (this._dragging === "new") { L[4] = (L[0] + L[2]) / 2; L[5] = (L[1] + L[3]) / 2; }
+      this._drawPad();
+    });
+    const end = () => {
+      if (!this._dragging) return;
+      const L = this._line;
+      if (this._dragging === "new" && Math.hypot(L[2] - L[0], L[3] - L[1]) < 0.05) {
+        // a tap, not a line: put it back as it was
+        this._dragging = null;
+        this._sync();
+        return;
+      }
+      this._dragging = null;
+      this._saveLine();
+    };
+    box.addEventListener("pointerup", end);
+    box.addEventListener("pointercancel", end);
+  }
+
+  _pullPoint() {
+    return [this._line[4], this._line[5]];
+  }
+
+  _saveLine() {
+    const L = this._line.map((v, i) => i < 6 ? Math.round(v * 1000) / 1000 : Math.round(v));
+    return this._call("input_text", "set_value", "smoke_line", { value: L.join(",") });
+  }
+
+  // the same maths as the app's FadeLine and the background's shader: 1 where the smoke shows
+  _frame(aspect) {
+    const L = this._line;
+    const soft = (+this.shadowRoot.getElementById("s_smoke_softness").value || 0) / 100;
+    const ax = L[0] * aspect, ay = 1 - L[1];
+    const dx = L[2] * aspect - ax, dy = (1 - L[3]) - ay, len = Math.hypot(dx, dy);
+    if (len < 0.02) return null;
+    const tx = dx / len, ty = dy / len, sg = L[7] ? -1 : 1, nx = -ty * sg, ny = tx * sg;
+    const rx = L[4] * aspect - ax, ry = (1 - L[5]) - ay;
+    const h = rx * nx + ry * ny;
+    return { ax, ay, tx, ty, nx, ny, tp: rx * tx + ry * ty, shift: L[6] / 100 * h, sigma: 0.2 + 0.6 * Math.abs(h),
+      width: 0.004 + 0.6 * soft * soft };
+  }
+
+  _mask(f, x, y, aspect) {
+    if (!f) return 1;
+    const rx = x * aspect - f.ax, ry = (1 - y) - f.ay;
+    const k = (rx * f.tx + ry * f.ty - f.tp) / f.sigma;
+    const v = rx * f.nx + ry * f.ny - f.shift * Math.exp(-k * k);
+    const t = Math.max(0, Math.min(1, (v + f.width) / (2 * f.width)));
+    return t * t * (3 - 2 * t);
+  }
+
+  _drawPad() {
+    const pad = this.shadowRoot.getElementById("pad");
+    if (!pad || this.shadowRoot.getElementById("drawn").hidden) return;
+    const aspect = this._aspect();
+    // the screen's shape, no taller than 240 pixels
+    pad.style.width = "min(100%, " + Math.round(240 * aspect) + "px)";
+    pad.style.margin = "0 auto";
+    const W = Math.max(120, Math.round(pad.clientWidth || 400));
+    const H = Math.round(W / aspect);
+    if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
+    const g = pad.getContext("2d");
+    // the colours, blended from the corners (a sketch of the wash), at low resolution and smoothed
+    const cols = this._colours().map(c => [1, 3, 5].map(i => parseInt(c.substr(i, 2), 16)));
+    const corner = [cols[0], cols[1] || cols[0], cols[2] || cols[1] || cols[0], cols[3] || cols[0]];   // TL TR BR BL
+    if (cols.length === 2) { corner[1] = corner[3] = cols[0].map((v, i) => (v + cols[1][i]) / 2); corner[2] = cols[1]; }
+    if (cols.length === 3) { corner[3] = cols[0].map((v, i) => (v + cols[2][i]) / 2); }
+    const sw = 48, sh = Math.max(8, Math.round(48 / aspect));
+    const small = document.createElement("canvas");
+    small.width = sw; small.height = sh;
+    const sg = small.getContext("2d");
+    const img = sg.createImageData(sw, sh);
+    const f = this._frame(aspect);
+    const opacity = (+this.shadowRoot.getElementById("s_smoke_opacity").value || 45) / 100;
+    for (let j = 0; j < sh; j++) {
+      for (let i = 0; i < sw; i++) {
+        const u = i / (sw - 1), v = j / (sh - 1);
+        const m = this._mask(f, (i + 0.5) / sw, (j + 0.5) / sh, aspect) * (0.45 + 0.35 * opacity);
+        for (let c = 0; c < 3; c++) {
+          const top = corner[0][c] * (1 - u) + corner[1][c] * u, bot = corner[3][c] * (1 - u) + corner[2][c] * u;
+          const base = top * (1 - v) + bot * v;
+          img.data[(j * sw + i) * 4 + c] = base * (1 - m) + [150, 152, 160][c] * m;
+        }
+        img.data[(j * sw + i) * 4 + 3] = 255;
+      }
+    }
+    sg.putImageData(img, 0, 0);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(small, 0, 0, W, H);
+    // the line (bent like the fade's edge) and its handles
+    const L = this._line;
+    if (f) {
+      g.strokeStyle = "rgba(255,255,255,0.95)";
+      g.lineWidth = 2;
+      g.setLineDash([6, 4]);
+      g.beginPath();
+      const len = Math.hypot((L[2] - L[0]) * aspect, L[3] - L[1]);
+      for (let s = 0; s <= 40; s++) {
+        const t = -0.6 + (len + 1.2) * s / 40;
+        const k = (t - f.tp) / f.sigma, shift = f.shift * Math.exp(-k * k);
+        const X = (f.ax + f.tx * t + f.nx * shift) / aspect, Y = 1 - (f.ay + f.ty * t + f.ny * shift);
+        s ? g.lineTo(X * W, Y * H) : g.moveTo(X * W, Y * H);
+      }
+      g.stroke();
+      g.setLineDash([]);
+    }
+    const dot = (x, y, diamond) => {
+      g.fillStyle = "#fff";
+      g.strokeStyle = "rgba(0,0,0,0.5)";
+      g.lineWidth = 1.5;
+      g.beginPath();
+      if (diamond) {
+        g.moveTo(x * W, y * H - 8); g.lineTo(x * W + 8, y * H); g.lineTo(x * W, y * H + 8); g.lineTo(x * W - 8, y * H);
+        g.closePath();
+      } else {
+        g.arc(x * W, y * H, 7, 0, Math.PI * 2);
+      }
+      g.fill();
+      g.stroke();
+    };
+    dot(L[0], L[1]);
+    dot(L[2], L[3]);
+    dot(L[4], L[5], true);
+    if (f) {
+      // a label on the smoke's side of the bend
+      const k = 0.16;
+      const lx = (L[4] + f.nx * k / aspect) * W, ly = (L[5] - f.ny * k) * H;
+      g.font = "600 13px sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillStyle = "rgba(255,255,255,0.95)";
+      g.shadowColor = "rgba(0,0,0,0.6)";
+      g.shadowBlur = 4;
+      g.fillText("smoke", Math.max(30, Math.min(W - 30, lx)), Math.max(12, Math.min(H - 12, ly)));
+      g.shadowBlur = 0;
+    }
   }
 
   // sliders and colour pickers send their value a moment after they stop moving
@@ -274,6 +501,20 @@ class ColourWashCard extends HTMLElement {
     calls.push(this._call("input_number", "set_value", "smoke", { value: Math.max(0, Math.min(100, smoke)) }));
     if (typeof look.overlayOpacity === "number") {
       calls.push(this._call("input_number", "set_value", "smoke_opacity", { value: look.overlayOpacity }));
+    }
+    // the app's fade line becomes a drawn line here
+    const fd = look.fade;
+    if (fd && fd.on && [fd.lineStartX, fd.lineStartY, fd.lineEndX, fd.lineEndY].every(n => typeof n === "number")) {
+      const line = [fd.lineStartX, fd.lineStartY, fd.lineEndX, fd.lineEndY,
+        fd.pullPointX ?? (fd.lineStartX + fd.lineEndX) / 2, fd.pullPointY ?? (fd.lineStartY + fd.lineEndY) / 2,
+        fd.gravity ?? 60, fd.swapSides ? 1 : 0].map((v, i) => i < 6 ? Math.round(v * 1000) / 1000 : Math.round(v));
+      calls.push(this._call("input_text", "set_value", "smoke_line", { value: line.join(",") }));
+      calls.push(this._call("input_select", "select_option", "smoke_fade", { option: "Drawn line" }));
+      if (typeof fd.softness === "number") {
+        calls.push(this._call("input_number", "set_value", "smoke_softness", { value: fd.softness }));
+      }
+    } else {
+      calls.push(this._call("input_select", "select_option", "smoke_fade", { option: "Everywhere" }));
     }
     try {
       await Promise.all(calls);

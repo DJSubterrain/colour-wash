@@ -115,6 +115,26 @@ parameters:
     description: "How far in the edge fade reaches, 0 to 100. Default 50."
     type: number
     behavior: environment
+  - name: smokeFade
+    default: null
+    description: "Where the smoke shows: Everywhere, Along the bottom, Along the top, Down the left, Down the right, Bottom left corner, Bottom right corner, Top left corner, Top right corner, or Drawn line (uses smokeLine)."
+    type: string
+    behavior: environment
+  - name: smokeReach
+    default: null
+    description: "How far in from that side the smoke comes, 0 to 100. Default 50."
+    type: number
+    behavior: environment
+  - name: smokeSoftness
+    default: null
+    description: "How gently the smoke fades out, 0 to 100. Default 60."
+    type: number
+    behavior: environment
+  - name: smokeLine
+    default: null
+    description: "A drawn line: ax,ay,bx,by,px,py,bend,swap (screen positions 0 to 1 with y down, the pull point that bends it, bend 0 to 100, swap 0 or 1)."
+    type: string
+    behavior: environment
 template: |
   <!DOCTYPE html>
   <html>
@@ -793,6 +813,16 @@ template: |
       }
       const so = st("input_number." + prefix + "_smoke_opacity");
       if (so !== null && !isNaN(parseFloat(so))) out.overlayOpacity = parseFloat(so);
+      const fade = st("input_select." + prefix + "_smoke_fade");
+      if (fade) {
+        out.smokeFade = fade;
+        const r = st("input_number." + prefix + "_smoke_reach");
+        const sf = st("input_number." + prefix + "_smoke_softness");
+        out.smokeReach = r !== null && !isNaN(parseFloat(r)) ? parseFloat(r) : 50;
+        out.smokeSoftness = sf !== null && !isNaN(parseFloat(sf)) ? parseFloat(sf) : 60;
+        const line = st("input_text." + prefix + "_smoke_line");
+        if (line) out.smokeLine = line;
+      }
       return out;
     }
 
@@ -836,9 +866,24 @@ template: |
       s.vigC = hex(env.vignetteColour || vig.colour || "#000000").map(v => v / 255);
       s.vigA = clamp(env.vignetteOpacity ?? vig.opacity ?? 0, 0, 100) / 100;
       s.vigS = 0.05 + 0.95 * clamp(env.vignetteSize ?? vig.fadeDistance ?? 50, 0, 100) / 100;
+      // where the smoke shows: a helper's simple choice, else a smokeFade setting, else the look code's own fade line
+      const where = has(h.smokeFade) ? h.smokeFade : (has(env.smokeFade) ? env.smokeFade : null);
+      s.edge = where && FADE_EDGES[where] ? where : null;
+      s.reach = clamp(has(h.smokeReach) ? h.smokeReach : (env.smokeReach ?? 50), 0, 100) / 100;
+      s.soft = clamp(has(h.smokeSoftness) ? h.smokeSoftness : (env.smokeSoftness ?? 60), 0, 100) / 100;
+      // a drawn line: "ax,ay,bx,by,px,py,bend,swap" (screen positions 0 to 1, y down; bend 0 to 100; swap 0 or 1)
+      const lineText = has(h.smokeLine) ? h.smokeLine : env.smokeLine;
+      const v = String(lineText || "").split(",").map(Number);
+      s.line = v.length >= 8 && v.every(n => isFinite(n)) ? {
+        on: true, lineStartX: v[0], lineStartY: v[1], lineEndX: v[2], lineEndY: v[3], pullPointX: v[4], pullPointY: v[5],
+        gravity: v[6], swapSides: v[7] === 1, softness: s.soft * 100 } : null;
       return s;
     }
     const fade = look.fade || {};
+    // simple fades: the side or corner the smoke sits at (x right, y up); "Everywhere" has none
+    const FADE_EDGES = { "Everywhere": "none", "Along the bottom": [0, -1], "Along the top": [0, 1], "Down the left": [-1, 0],
+      "Down the right": [1, 0], "Bottom left corner": [-1, -1], "Bottom right corner": [1, -1], "Top left corner": [-1, 1],
+      "Top right corner": [1, 1], "Drawn line": "line" };
 
     // ---- WebGL (the shader is OpenGL ES 2.0, which is what WebGL 1 runs) ----
     const canvas = document.getElementById("c");
@@ -878,7 +923,36 @@ template: |
 
     // the fade line (FadeLine.java): the overlay shows on one side of a line and fades out across it
     function fadeUniforms(aspect) {
-      if (!fade.on || S.overlay === 0 || !isFinite(aspect)) { f1("u_fadeOn", 0); return; }
+      if (S.overlay === 0 || !isFinite(aspect)) { f1("u_fadeOn", 0); return; }
+      if (S.edge === "Drawn line") {
+        if (S.line) lineUniforms(S.line, aspect); else f1("u_fadeOn", 0);
+        return;
+      }
+      if (S.edge) {
+        const e = FADE_EDGES[S.edge];
+        if (e === "none") { f1("u_fadeOn", 0); return; }
+        // the line runs across the screen at "reach" of the way in from that side (or corner), and the smoke keeps to
+        // that side of it, fading out over "softness"
+        let nx = e[0], ny = e[1];
+        let span;
+        if (nx && ny) {                     // a corner: across the diagonal, in the screen's own proportions
+          const l = Math.hypot(aspect, 1);
+          nx = nx * aspect / l; ny = ny / l; span = 2 * (aspect / 2 * Math.abs(nx) + 0.5 * Math.abs(ny));
+        } else {
+          span = nx ? aspect : 1;
+        }
+        // the far edge of the smoke's side, then step back in by "reach"
+        const ex = aspect / 2 + Math.sign(e[0]) * aspect / 2, ey = 0.5 + Math.sign(e[1]) * 0.5;
+        const edgeX = e[0] ? ex : aspect / 2, edgeY = e[1] ? ey : 0.5;
+        const ax = edgeX - nx * S.reach * span, ay = edgeY - ny * S.reach * span;
+        f1("u_fadeOn", 1); f2("u_fA", ax, ay); f2("u_fT", -ny, nx); f2("u_fN", nx, ny);
+        f1("u_fW", 0.004 + 0.6 * S.soft * S.soft); f1("u_fShift", 0); f1("u_fTP", 0); f1("u_fSig", 1);
+        return;
+      }
+      if (!fade.on) { f1("u_fadeOn", 0); return; }
+      lineUniforms(fade, aspect);
+    }
+    function lineUniforms(fade, aspect) {
       const ax = fade.lineStartX * aspect, ay = 1 - fade.lineStartY;
       const dx = fade.lineEndX * aspect - ax, dy = (1 - fade.lineEndY) - ay, len = Math.hypot(dx, dy);
       if (len < 0.02) { f1("u_fadeOn", 0); return; }
