@@ -60,7 +60,7 @@
         {
           "name": "overlay",
           "default": null,
-          "description": "0 none, 1 frosted glass, 2 water, 3 Christmas trees, 4 pumpkins, 5 snowflakes, 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin diamonds, 12 smoke, 13 energy. Default 0.",
+          "description": "0 none, 12 smoke (the other overlays from the app are not used here). Default 0.",
           "type": "number",
           "behavior": "environment"
         },
@@ -95,7 +95,7 @@
         {
           "name": "overlayAmount",
           "default": null,
-          "description": "Smoke thickness, water waves or energy sparking, 0 to 100. Default 50.",
+          "description": "Smoke thickness, 0 to 100. Default 50.",
           "type": "number",
           "behavior": "environment"
         },

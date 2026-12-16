@@ -2,7 +2,7 @@ version: v1
 metadata:
   name: Colour Wash
   description: |
-    Four (up to six) colours that bleed into each other and slowly flow: across, round or in rings, with optional overlays such as frosted glass, water, bubbles or smoke. The same shader as the Colour Wash live wallpaper for Android; paste a look code from the app to match your phone.
+    Four (up to six) colours that bleed into each other and slowly flow: across, round or in rings, with an optional smoke overlay. The same shader as the Colour Wash live wallpaper for Android; paste a look code from the app to match your phone.
   author: DJSubterrain
   source: https://github.com/DJSubterrain/colour-wash
   tags:
@@ -47,7 +47,7 @@ parameters:
     behavior: environment
   - name: overlay
     default: null
-    description: "0 none, 1 frosted glass, 2 water, 3 Christmas trees, 4 pumpkins, 5 snowflakes, 6 hearts, 7 stars, 8 bubbles, 9 honeycomb, 10 harlequin diamonds, 12 smoke, 13 energy. Default 0."
+    description: "0 none, 12 smoke (the other overlays from the app are not used here). Default 0."
     type: number
     behavior: environment
   - name: overlayOpacity
@@ -72,7 +72,7 @@ parameters:
     behavior: environment
   - name: overlayAmount
     default: null
-    description: "Smoke thickness, water waves or energy sparking, 0 to 100. Default 50."
+    description: "Smoke thickness, 0 to 100. Default 50."
     type: number
     behavior: environment
   - name: waterLight
@@ -782,7 +782,7 @@ template: |
     const warp = clamp(pick("waviness", "waviness", 40), 0, 100) / 100;
     const fps = clamp(pick("frameRate", "frameRate", 30), 5, 60);
     let overlay = clamp(pick("overlay", "overlay", 0), 0, 13) | 0;
-    if (overlay === 11) overlay = 0;                 // "My own image" stays on the phone
+    if (overlay !== 12) overlay = 0;                 // only smoke is offered on the dashboard
     const oAlpha = clamp(pick("overlayOpacity", "overlayOpacity", 45), 0, 100) / 100;
     const oDens = 36 * Math.pow(0.08, clamp(pick("overlayZoom", "overlayZoom", 40), 0, 100) / 100);
     const oRot = clamp(pick("overlayRotation", "overlayRotation", 0), 0, 360) * Math.PI / 180;
